@@ -10,6 +10,7 @@ interface OSKanbanBoardProps {
   onStatusChange: (id: string, status: ServiceStatus) => void;
   onEdit: (order: ServiceOrder) => void;
   onDelete?: (id: string) => void;
+  onNotify?: (order: ServiceOrder) => void;
   onOpenGallery?: (order: ServiceOrder) => void;
   isAdmin?: boolean;
   stages?: OSStageConfig[];
@@ -24,6 +25,7 @@ const OSKanbanBoard = ({
   onStatusChange,
   onEdit,
   onDelete,
+  onNotify,
   onOpenGallery,
   isAdmin = true,
   stages,
@@ -276,21 +278,23 @@ const OSKanbanBoard = ({
                         </div>
 
                         <div className="flex items-center gap-1 ml-auto">
-                          {order.clientPhone && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (onNotify) {
+                                onNotify(order);
+                              } else {
                                 setWhatsAppOrder(order);
                                 setIsWhatsAppOpen(true);
-                              }}
-                              className="p-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition-all flex items-center gap-1 text-[9px] font-black"
-                              title="Avisar cliente no WhatsApp"
-                            >
-                              <MessageSquare className="h-3 w-3" />
-                              <span>Avisar</span>
-                            </button>
-                          )}
+                              }
+                            }}
+                            className="p-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition-all flex items-center gap-1 text-[9px] font-black"
+                            title={order.clientPhone ? `Enviar Link do Portal do Cliente para ${order.clientPhone}` : "Cadastrar celular e enviar Link do Portal no WhatsApp"}
+                          >
+                            <MessageSquare className="h-3 w-3" />
+                            <span>{order.clientPhone ? "Portal" : "+ Celular"}</span>
+                          </button>
                           {onDelete && (
                             <button
                               type="button"

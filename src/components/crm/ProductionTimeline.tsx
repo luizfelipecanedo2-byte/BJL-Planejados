@@ -43,6 +43,7 @@ const ProductionTimeline = ({ orders, onEdit, getStatusColor: customGetStatusCol
         if (customGetStatusColor) return customGetStatusColor(status, orderId);
         switch (status) {
             case "Plano de corte": return "bg-slate-600";
+            case "Aguardando material": return "bg-rose-500";
             case "Pronto para produção": return "bg-blue-500";
             case "Corte da caixa": return "bg-orange-500";
             case "Fita": return "bg-amber-500";

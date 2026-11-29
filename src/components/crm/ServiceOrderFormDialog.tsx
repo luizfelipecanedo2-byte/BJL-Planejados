@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
-import { Check, ChevronsUpDown, File, Upload, X, ExternalLink, Loader2, Clipboard, MessageSquare, Clock, Trash2, Plus, CheckSquare, Camera, Ruler, Maximize2, ImageIcon } from "lucide-react";
+import { Check, ChevronsUpDown, File, Upload, X, ExternalLink, Loader2, Clipboard, MessageSquare, Clock, Trash2, Plus, CheckSquare, Camera, Ruler, Maximize2, ImageIcon, Phone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 import { Client } from "@/types/client";
 import { ServiceOrder, ServiceType, ServiceStatus, OS_STAGE_COLORS, CUSTOM_STAGE_COLOR_OPTIONS, OSStageConfig, OSStageColorKey, parseOSAttachment, serializeOSAttachment, OSAttachmentItem } from "@/types/serviceOrder";
 import { buildOrderedOSStages } from "@/hooks/useOSStages";
+import { readLocalOSPhonesMap, resolvePhoneFromMap, saveOSClientPhone } from "@/lib/clientPortalUtils";
 import { toast } from "sonner";
 import {
     Dialog,
@@ -76,6 +77,7 @@ const ServiceOrderFormDialog = ({
         ticketNumber: "",
         client: "",
         clientId: "",
+        clientPhone: "",
         type: "Fabricação" as ServiceType,
         action: "",
         status: "Plano de corte" as ServiceStatus,
@@ -254,10 +256,22 @@ const ServiceOrderFormDialog = ({
     useEffect(() => {
         const initializeForm = async () => {
             if (editingOrder) {
+                const localPhones = readLocalOSPhonesMap();
+                const matchedClientObj = clients.find(
+                    (c) =>
+                        (editingOrder.clientId && c.id === editingOrder.clientId) ||
+                        c.name.trim().toLowerCase() === (editingOrder.client || "").trim().toLowerCase()
+                );
+                const resolvedPhone =
+                    resolvePhoneFromMap(localPhones, editingOrder) ||
+                    matchedClientObj?.phone ||
+                    "";
+
                 setForm({
                     ticketNumber: editingOrder.ticketNumber,
                     client: editingOrder.client,
-                    clientId: editingOrder.clientId || "",
+                    clientId: editingOrder.clientId || matchedClientObj?.id || "",
+                    clientPhone: resolvedPhone,
                     type: editingOrder.type,
                     action: editingOrder.action,
                     status: editingOrder.status,
@@ -304,6 +318,7 @@ const ServiceOrderFormDialog = ({
                     ticketNumber: `OS-${nextNum.toString().padStart(3, '0')}`,
                     client: "",
                     clientId: "",
+                    clientPhone: "",
                     type: "Fabricação",
                     action: "",
                     status: "Plano de corte",
@@ -489,8 +504,18 @@ const ServiceOrderFormDialog = ({
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (form.clientPhone && form.clientPhone.trim()) {
+            saveOSClientPhone(
+                editingOrder?.id || null,
+                form.ticketNumber,
+                form.client,
+                form.clientId || null,
+                form.clientPhone.trim()
+            );
+        }
         const submitData = {
             ...form,
+            clientPhone: form.clientPhone?.trim() || "",
             openDate: new Date(form.openDate),
             forecastDate: new Date(form.forecastDate),
             completionDate: form.completionDate ? new Date(form.completionDate) : undefined,
@@ -602,6 +627,9 @@ const ServiceOrderFormDialog = ({
                                                                 onSelect={() => {
                                                                     update("client", client.name);
                                                                     update("clientId", client.id);
+                                                                    if (client.phone) {
+                                                                        update("clientPhone", client.phone);
+                                                                    }
                                                                     setOpenClientSelect(false);
                                                                 }}
                                                             >
@@ -611,7 +639,14 @@ const ServiceOrderFormDialog = ({
                                                                         form.client === client.name ? "opacity-100" : "opacity-0"
                                                                     )}
                                                                 />
-                                                                {client.name}
+                                                                <div className="flex items-center justify-between w-full">
+                                                                    <span>{client.name}</span>
+                                                                    {client.phone && (
+                                                                        <span className="text-[10px] text-muted-foreground font-mono">
+                                                                            {client.phone}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
                                                             </CommandItem>
                                                         ))}
                                                     </CommandGroup>
@@ -619,6 +654,27 @@ const ServiceOrderFormDialog = ({
                                             </Command>
                                         </PopoverContent>
                                     </Popover>
+                                </div>
+                                <div className="col-span-2">
+                                    <Label htmlFor="clientPhone" className="flex items-center justify-between">
+                                        <span className="flex items-center gap-1.5">
+                                            <Phone className="h-3.5 w-3.5 text-primary" />
+                                            Celular do Cliente / WhatsApp (Acesso ao Portal)
+                                        </span>
+                                        <span className="text-[10px] text-amber-400 font-bold">
+                                            🔒 Chave de segurança do cliente
+                                        </span>
+                                    </Label>
+                                    <Input
+                                        id="clientPhone"
+                                        value={form.clientPhone}
+                                        onChange={(e) => update("clientPhone", e.target.value)}
+                                        placeholder="Ex: (22) 99703-9852"
+                                        className="mt-1 font-mono"
+                                    />
+                                    <p className="text-[10px] text-muted-foreground mt-1">
+                                        O cliente usará este número de celular para consultar o andamento dos móveis no Portal do Cliente.
+                                    </p>
                                 </div>
                                 <div>
                                     <Label htmlFor="type">Tipo</Label>

@@ -42,7 +42,6 @@ const SUGGESTED_CUSTOM_STAGES = [
     "Pintura / Laca",
     "Serralheria",
     "Marmoraria / Pedra",
-    "Aguardando Material",
     "Conferência / Revisão",
     "Pós-Venda / Ajuste",
 ];
@@ -220,7 +219,7 @@ const ManageOSStagesDialog: React.FC<ManageOSStagesDialogProps> = ({
                         Etapas Individuais da OS
                     </DialogTitle>
                     <DialogDescription className="text-xs text-muted-foreground">
-                        As 12 etapas padrão continuam em todas as OS. Qualquer etapa que você adicionar aqui será{" "}
+                        As 13 etapas padrão continuam em todas as OS. Qualquer etapa que você adicionar aqui será{" "}
                         <strong className="text-white">exclusiva desta Ordem de Serviço</strong> — não aparece nas outras.
                     </DialogDescription>
                 </DialogHeader>

@@ -11,7 +11,8 @@ import ManageOSStagesDialog from "@/components/crm/ManageOSStagesDialog";
 import { useOSStages } from "@/hooks/useOSStages";
 import { Button } from "@/components/ui/button";
 import { MagicButton } from "@/components/ui/magic-button";
-import { Plus, Loader2, RefreshCw, DollarSign, CheckCircle, Hammer, Settings2, CalendarDays, AlertCircle, ChevronUp, ChevronDown, MessageSquare, Play, KanbanSquare, ClipboardList, Clock, TrendingUp, AlertTriangle, ShieldCheck, Camera, Ruler, Trash2, Layers } from "lucide-react";
+import { Plus, Loader2, RefreshCw, DollarSign, CheckCircle, Hammer, Settings2, CalendarDays, AlertCircle, ChevronUp, ChevronDown, MessageSquare, Play, KanbanSquare, ClipboardList, Clock, TrendingUp, AlertTriangle, ShieldCheck, Camera, Ruler, Trash2, Layers, ExternalLink, Phone } from "lucide-react";
+import { buildClientPortalUrl, fetchCloudOSPhonesMap, normalizePhoneDigits, resolvePhoneFromMap, saveOSClientPhone } from "@/lib/clientPortalUtils";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -217,36 +218,60 @@ const OrdemServico = () => {
             if (osMemoryCache.orders.length === 0) {
                 setIsLoading(true);
             }
-            const { data, error } = await supabase
-                .from('service_orders')
-                .select('*, clients(phone, address, city, state)')
-                .order('created_at', { ascending: false });
+            const [{ data, error }, phonesMap, clientsRes] = await Promise.all([
+                supabase
+                    .from('service_orders')
+                    .select('*, clients(phone, address, city, state)')
+                    .order('created_at', { ascending: false }),
+                fetchCloudOSPhonesMap(),
+                supabase.from('clients').select('name, phone')
+            ]);
 
             if (error) throw error;
 
-            const mappedOrders: ServiceOrder[] = (data || []).map(o => ({
-                id: o.id,
-                ticketNumber: o.ticket_number || "S/N",
-                openDate: parseDate(o.open_date),
-                clientId: o.client_id,
-                client: o.client || "Não informado",
-                clientPhone: (o.clients as any)?.phone || "",
-                clientAddress: (o.clients as any)?.address || "",
-                clientCity: (o.clients as any)?.city || "",
-                type: o.type as any || "Fabricação",
-                action: o.action || "",
-                status: o.status as any || "Plano de corte",
-                forecastDate: parseDate(o.forecast_date),
-                completionDate: o.completion_date ? parseDate(o.completion_date) : undefined,
-                notes: o.notes,
-                attachments: o.attachments || [],
-                amount: o.amount || 0,
-                daysEstimated: o.days_estimated || 1,
-                laborLogs: [],
-                priorityLevel: o.priority_level || 'normal',
-                productionPriority: o.production_priority || 0,
-                productionNotes: o.production_notes || ""
-            }));
+            const clientPhoneByName = new Map<string, string>();
+            (clientsRes.data || []).forEach((c: any) => {
+                const cName = (c.name || "").trim().toLowerCase();
+                if (cName && normalizePhoneDigits(c.phone).length >= 8) {
+                    clientPhoneByName.set(cName, c.phone);
+                }
+            });
+
+            const mappedOrders: ServiceOrder[] = (data || []).map(o => {
+                const fkPhone = (o.clients as any)?.phone || "";
+                const byNamePhone = clientPhoneByName.get((o.client || "").trim().toLowerCase()) || "";
+                const resolvedPhone =
+                    resolvePhoneFromMap(phonesMap, {
+                        id: o.id,
+                        ticketNumber: o.ticket_number,
+                        client: o.client,
+                        clientPhone: fkPhone,
+                    }) || byNamePhone;
+
+                return {
+                    id: o.id,
+                    ticketNumber: o.ticket_number || "S/N",
+                    openDate: parseDate(o.open_date),
+                    clientId: o.client_id,
+                    client: o.client || "Não informado",
+                    clientPhone: resolvedPhone,
+                    clientAddress: (o.clients as any)?.address || "",
+                    clientCity: (o.clients as any)?.city || "",
+                    type: o.type as any || "Fabricação",
+                    action: o.action || "",
+                    status: o.status as any || "Plano de corte",
+                    forecastDate: parseDate(o.forecast_date),
+                    completionDate: o.completion_date ? parseDate(o.completion_date) : undefined,
+                    notes: o.notes,
+                    attachments: o.attachments || [],
+                    amount: o.amount || 0,
+                    daysEstimated: o.days_estimated || 1,
+                    laborLogs: [],
+                    priorityLevel: o.priority_level || 'normal',
+                    productionPriority: o.production_priority || 0,
+                    productionNotes: o.production_notes || ""
+                };
+            });
 
             // Mostra o que já tem
             setOrders(mappedOrders);
@@ -550,12 +575,23 @@ const OrdemServico = () => {
                     await setCustomStagesForOrder(insertedOrder.id, orderData.customStages);
                 }
 
+                if (orderData.clientPhone && orderData.clientPhone.trim()) {
+                    await saveOSClientPhone(
+                        insertedOrder.id,
+                        insertedOrder.ticket_number,
+                        insertedOrder.client,
+                        insertedOrder.client_id,
+                        orderData.clientPhone.trim()
+                    );
+                }
+
                 const createdOrder: ServiceOrder = {
                     id: insertedOrder.id,
                     ticketNumber: insertedOrder.ticket_number,
                     openDate: parseDate(insertedOrder.open_date),
                     clientId: insertedOrder.client_id,
                     client: insertedOrder.client,
+                    clientPhone: orderData.clientPhone || "",
                     type: insertedOrder.type as any,
                     action: insertedOrder.action,
                     status: insertedOrder.status as any,
@@ -792,29 +828,49 @@ const OrdemServico = () => {
         toast.success("OS enviada para produção!");
     };
 
-    const handleNotifyClient = (order: ServiceOrder) => {
-        if (!order.clientPhone) {
-            toast.error("Cliente sem telefone cadastrado.");
-            return;
+    const handleNotifyClient = async (order: ServiceOrder) => {
+        let activePhone = order.clientPhone || "";
+
+        if (normalizePhoneDigits(activePhone).length < 8) {
+            const prompted = window.prompt(
+                `Digite o número de celular com DDD de "${order.client}" para liberar o acesso exclusivo ao Portal do Cliente e enviar o link no WhatsApp:`,
+                "(22) 9"
+            );
+            if (!prompted) return;
+            if (normalizePhoneDigits(prompted).length < 8) {
+                toast.error("Digite um número de celular válido com DDD (ex: 22 99703-9852).");
+                return;
+            }
+            activePhone = prompted.trim();
+            await saveOSClientPhone(
+                order.id,
+                order.ticketNumber,
+                order.client,
+                order.clientId || null,
+                activePhone
+            );
+            setOrders((prev) =>
+                prev.map((o) => (o.id === order.id ? { ...o, clientPhone: activePhone } : o))
+            );
+            toast.success(`Celular ${activePhone} vinculado à ${order.ticketNumber} para o Portal do Cliente!`);
         }
 
         const firstName = order.client.split(' ')[0];
         const status = order.status;
         const ticket = order.ticketNumber;
         const action = order.action;
+        const portalUrl = buildClientPortalUrl(ticket);
 
         const companyName = settings?.name || "BJL Planejados";
-        const message = `Oi, ${firstName}! Notícia boa! 🎉 O seu sonho na ${companyName} está ganhando forma. Sua Ordem de Serviço (*${ticket}*) acaba de entrar na etapa de: *${status}*. Estamos muito animados com o progresso! Qualquer dúvida, conte conosco. 🔨💎`;
+        const message = `Oi, ${firstName}! Notícia boa! 🎉\n\nO seu projeto na *${companyName}* (OS *${ticket}*${action ? ` - ${action}` : ""}) está atualmente na etapa de: *${status}*.\n\n📲 *Acompanhe cada etapa dos seus móveis em tempo real no nosso Portal do Cliente:*\n${portalUrl}\n\n🔒 *(Para sua segurança e privacidade, basta digitar o seu número de celular para liberar a visualização)*`;
 
-        
         const encodedMessage = encodeURIComponent(message);
-        const phone = order.clientPhone.replace(/\D/g, "");
-        // Garante o código do país se não houver
+        const phone = normalizePhoneDigits(activePhone);
         const formattedPhone = phone.length <= 11 ? `55${phone}` : phone;
         const url = `https://wa.me/${formattedPhone}?text=${encodedMessage}`;
         
         window.open(url, '_blank');
-        toast.info("WhatsApp iniciado.");
+        toast.info("WhatsApp aberto com o link do Portal do Cliente!");
     };
 
     const isInProductionQueue = (status: ServiceStatus) => status !== "A Definir";
@@ -909,6 +965,16 @@ const OrdemServico = () => {
                 art={<AnimatedPanelSaw size="md" className="w-20 h-16" />}
                 actions={
                     <div className="flex items-center gap-2 flex-wrap">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => window.open("/portal-cliente", "_blank")}
+                            className="gap-1.5 h-10 border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 font-black uppercase tracking-widest text-[10px] rounded-xl"
+                            title="Abrir o Portal do Cliente (protegido por número de celular)"
+                        >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Portal do Cliente
+                        </Button>
                         <Button
                             variant="outline"
                             size="sm"
@@ -1303,6 +1369,7 @@ const OrdemServico = () => {
                                     })}
                                     onEdit={handleEditOrder}
                                     onDelete={handleDeleteOrder}
+                                    onNotify={handleNotifyClient}
                                     isAdmin={isAdmin}
                                     onOpenGallery={handleOpenGallery}
                                     getStatusColor={getStatusColor}
@@ -1326,6 +1393,7 @@ const OrdemServico = () => {
                         onStatusChange={(id, status) => handleUpdate(id, { status })}
                         onEdit={handleEditOrder}
                         onDelete={handleDeleteOrder}
+                        onNotify={handleNotifyClient}
                         onOpenGallery={handleOpenGallery}
                         isAdmin={isAdmin}
                         stages={kanbanStages}
@@ -1857,17 +1925,19 @@ const SortableServiceOrderCard = ({
                                     <span>📄 Status Cliente</span>
                                 </Button>
 
-                                {order.clientPhone && (
-                                    <Button 
-                                        variant="default" 
-                                        size="sm" 
-                                        onClick={() => onNotify(order)} 
-                                        className="text-[10px] font-black uppercase rounded-xl h-8 bg-emerald-600 hover:bg-emerald-500 text-white gap-1.5 shadow-lg shadow-emerald-900/20"
-                                    >
-                                        <MessageSquare className="h-3 w-3 text-emerald-200" />
-                                        Notificar
-                                    </Button>
-                                )}
+                                <Button 
+                                    variant="default" 
+                                    size="sm" 
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        onNotify(order);
+                                    }} 
+                                    className="text-[10px] font-black uppercase rounded-xl h-8 bg-emerald-600 hover:bg-emerald-500 text-white gap-1.5 shadow-lg shadow-emerald-900/20"
+                                    title={order.clientPhone ? `Enviar Link do Portal do Cliente para ${order.clientPhone}` : "Cadastrar celular do cliente e enviar Link do Portal no WhatsApp"}
+                                >
+                                    <MessageSquare className="h-3 w-3 text-emerald-200" />
+                                    {order.clientPhone ? "📲 Portal" : "📲 + Celular Portal"}
+                                </Button>
                                 <Button variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); onEdit(order); }} className="text-[10px] font-black uppercase rounded-xl h-8 border-white/10 hover:bg-white/5">Detalhes</Button>
                                 {onDelete && (
                                     <Button

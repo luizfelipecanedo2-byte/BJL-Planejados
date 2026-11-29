@@ -22,6 +22,7 @@ const LandingPage = lazy(() => import("./pages/LandingPage"));
 const Configuracoes = lazy(() => import("./pages/Configuracoes"));
 const Agenda = lazy(() => import("./pages/Agenda"));
 const MedicaoTablet = lazy(() => import("./pages/MedicaoTablet"));
+const PortalCliente = lazy(() => import("./pages/PortalCliente"));
 
 
 const queryClient = new QueryClient({
@@ -182,6 +183,8 @@ const App = () => {
           >
             <Routes>
               <Route path="/" element={<LandingPage />} />
+              <Route path="/portal-cliente" element={<PortalCliente />} />
+              <Route path="/acompanhar" element={<PortalCliente />} />
               <Route path="/login" element={!session ? <Login /> : <Navigate to="/admin" />} />
               <Route path="/orcamento" element={<Navigate to="/admin/orcamento" replace />} />
               <Route path="/crm" element={<Navigate to="/admin" replace />} />

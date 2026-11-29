@@ -114,7 +114,11 @@ const LandingPage = () => {
                             <Lock className="h-3 w-3" />
                             Área do Colaborador
                         </Button>
-                        <Button variant="outline" className="rounded-full border-primary/30 text-primary hover:bg-primary/10 font-bold uppercase text-[10px] tracking-widest px-8">
+                        <Button 
+                            variant="outline" 
+                            onClick={() => navigate('/portal-cliente')}
+                            className="rounded-full border-primary/30 text-primary hover:bg-primary/10 font-bold uppercase text-[10px] tracking-widest px-8"
+                        >
                             Portal do Cliente
                         </Button>
                     </div>
@@ -139,7 +143,14 @@ const LandingPage = () => {
                         </a>
                     ))}
                     <div className="h-px w-20 bg-white/10 my-4" />
-                    <Button variant="outline" className="rounded-full border-primary/30 text-primary hover:bg-primary/10 font-bold uppercase text-xs tracking-widest px-8">
+                    <Button 
+                        variant="outline" 
+                        onClick={() => {
+                            setIsMenuOpen(false);
+                            navigate('/portal-cliente');
+                        }}
+                        className="rounded-full border-primary/30 text-primary hover:bg-primary/10 font-bold uppercase text-xs tracking-widest px-8"
+                    >
                         Portal do Cliente
                     </Button>
                     <button 

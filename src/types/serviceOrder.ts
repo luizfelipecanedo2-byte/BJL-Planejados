@@ -4,6 +4,7 @@ export type ServiceType = "Fabricação" | "Assistência";
 export type DefaultServiceStatus =
     | "A Definir"
     | "Plano de corte"
+    | "Aguardando material"
     | "Pronto para produção"
     | "Corte da caixa"
     | "Fita"
@@ -85,6 +86,7 @@ export interface OSStageConfig {
 export const DEFAULT_OS_STAGES: OSStageConfig[] = [
     { name: "A Definir", color: "slate", isDefault: true },
     { name: "Plano de corte", color: "slate-dark", isDefault: true },
+    { name: "Aguardando material", color: "rose", isDefault: true },
     { name: "Pronto para produção", color: "blue", isDefault: true },
     { name: "Corte da caixa", color: "orange", isDefault: true },
     { name: "Fita", color: "amber", isDefault: true },
@@ -140,6 +142,7 @@ export interface OSAttachmentItem {
     title?: string;
     measurements?: string; // Ex: "Parede L: 3.20m x 2.60m, tomada a 1.10m"
     tag?: 'Foto do Local' | 'Medições / Croqui' | 'Projeto 3D' | 'Instalação' | 'Geral';
+    clientVisible?: boolean;
     createdAt?: string;
 }
 

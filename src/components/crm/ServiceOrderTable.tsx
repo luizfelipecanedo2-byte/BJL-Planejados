@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Pencil, Trash2, TrendingUp, AlertTriangle, Camera, Ruler } from "lucide-react";
+import { Pencil, Trash2, TrendingUp, AlertTriangle, Camera, Ruler, MessageSquare } from "lucide-react";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
@@ -21,12 +21,13 @@ interface ServiceOrderTableProps {
     orders: ServiceOrder[];
     onEdit: (order: ServiceOrder) => void;
     onDelete: (id: string) => void;
+    onNotify?: (order: ServiceOrder) => void;
     isAdmin?: boolean;
     onOpenGallery?: (order: ServiceOrder) => void;
     getStatusColor?: (status: ServiceStatus, orderId?: string) => string;
 }
 
-const ServiceOrderTable = ({ orders, onEdit, onDelete, isAdmin = false, onOpenGallery, getStatusColor }: ServiceOrderTableProps) => {
+const ServiceOrderTable = ({ orders, onEdit, onDelete, onNotify, isAdmin = false, onOpenGallery, getStatusColor }: ServiceOrderTableProps) => {
     const getStatusDisplay = (order: ServiceOrder) => {
         if (order.status === "Entregue e Finalizado") {
             return <Badge variant="secondary" className="bg-emerald-500 text-white hover:bg-emerald-600">Entregue e Finalizado</Badge>;
@@ -126,7 +127,7 @@ const ServiceOrderTable = ({ orders, onEdit, onDelete, isAdmin = false, onOpenGa
                         )}
 
                         {/* Botão de Galeria de Fotos & Medidas Mobile */}
-                        <div className="pt-2 border-t border-border/40 flex items-center justify-between">
+                        <div className="pt-2 border-t border-border/40 flex items-center justify-between gap-2 flex-wrap">
                             <button
                                 type="button"
                                 onClick={() => onOpenGallery && onOpenGallery(order)}
@@ -140,6 +141,17 @@ const ServiceOrderTable = ({ orders, onEdit, onDelete, isAdmin = false, onOpenGa
                                 <Camera className="h-3.5 w-3.5 text-amber-400" />
                                 <span>{(order.attachments?.length || 0) > 0 ? `${order.attachments?.length} fotos/medidas salvas` : '+ Fotos do Local & Medidas'}</span>
                             </button>
+
+                            {onNotify && (
+                                <button
+                                    type="button"
+                                    onClick={() => onNotify(order)}
+                                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-black bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 transition-all"
+                                >
+                                    <MessageSquare className="h-3.5 w-3.5 text-emerald-400" />
+                                    <span>{order.clientPhone ? "📲 Portal" : "📲 + Celular"}</span>
+                                </button>
+                            )}
                         </div>
                     </div>
                 ))}
@@ -260,6 +272,18 @@ const ServiceOrderTable = ({ orders, onEdit, onDelete, isAdmin = false, onOpenGa
                                 )}
                                 <TableCell className="text-right">
                                     <div className="flex items-center justify-end gap-1">
+                                        {onNotify && (
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => onNotify(order)}
+                                                className="h-8 px-2 rounded-xl text-xs font-bold gap-1 text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 transition-all"
+                                                title={order.clientPhone ? `Enviar Link do Portal do Cliente para ${order.clientPhone}` : "Cadastrar celular e enviar Link do Portal do Cliente"}
+                                            >
+                                                <MessageSquare className="h-3.5 w-3.5 text-emerald-400" />
+                                                <span className="hidden xl:inline">Portal</span>
+                                            </Button>
+                                        )}
                                         <Button
                                             variant="ghost"
                                             size="sm"

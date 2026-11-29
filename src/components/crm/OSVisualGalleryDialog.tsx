@@ -30,6 +30,7 @@ import {
     X,
     Download,
     Eye,
+    EyeOff,
     RefreshCw,
     ImageIcon,
     FileImage
@@ -202,6 +203,40 @@ export const OSVisualGalleryDialog: React.FC<OSVisualGalleryDialogProps> = ({
         } catch (error) {
             console.error("Erro ao atualizar anotações:", error);
             toast.error("Erro ao salvar alterações.");
+        }
+    };
+
+    const handleToggleClientVisible = async (index: number) => {
+        try {
+            const currentItem = items[index];
+            const nextVisible = !currentItem.clientVisible;
+            const updatedItem: OSAttachmentItem = {
+                ...currentItem,
+                clientVisible: nextVisible,
+            };
+
+            const updatedRaw = [...rawAttachments];
+            updatedRaw[index] = serializeOSAttachment(updatedItem);
+
+            const { error } = await supabase
+                .from("service_orders")
+                .update({ attachments: updatedRaw })
+                .eq("id", order.id);
+
+            if (error) throw error;
+
+            if (onUpdateOrder) {
+                onUpdateOrder(order.id, updatedRaw);
+            }
+
+            toast.success(
+                nextVisible
+                    ? "Foto liberada para o cliente ver no Portal do Cliente!"
+                    : "Foto ocultada do Portal do Cliente (visível só na oficina)."
+            );
+        } catch (error) {
+            console.error("Erro ao alternar visibilidade:", error);
+            toast.error("Erro ao atualizar visibilidade da foto.");
         }
     };
 
@@ -403,9 +438,29 @@ export const OSVisualGalleryDialog: React.FC<OSVisualGalleryDialogProps> = ({
                                                         </div>
 
                                                         <div className="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[10px]">
-                                                            <span className="text-slate-500">
-                                                                {item.createdAt ? new Date(item.createdAt).toLocaleDateString('pt-BR') : ""}
-                                                            </span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleToggleClientVisible(rawIndex)}
+                                                                className={cn(
+                                                                    "px-2 py-1 rounded-lg font-black uppercase tracking-wider flex items-center gap-1 transition-all border text-[9px]",
+                                                                    item.clientVisible
+                                                                        ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                                                                        : "bg-slate-800/70 text-slate-400 border-slate-700 hover:text-white"
+                                                                )}
+                                                                title="Escolher se o cliente pode ver esta foto no Portal do Cliente"
+                                                            >
+                                                                {item.clientVisible ? (
+                                                                    <>
+                                                                        <Eye className="h-3 w-3 text-emerald-400" />
+                                                                        <span>No Portal</span>
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        <EyeOff className="h-3 w-3 text-slate-400" />
+                                                                        <span>Só Oficina</span>
+                                                                    </>
+                                                                )}
+                                                            </button>
                                                             <div className="flex items-center gap-1">
                                                                 <Button
                                                                     variant="ghost"

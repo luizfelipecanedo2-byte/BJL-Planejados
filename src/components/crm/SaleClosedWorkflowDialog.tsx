@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { format, addDays } from "date-fns";
 import { WhatsAppQuickDialog } from "./WhatsAppQuickDialog";
+import { saveOSClientPhone } from "@/lib/clientPortalUtils";
 
 export interface SaleClosedWorkflowDialogProps {
   open: boolean;
@@ -271,12 +272,15 @@ export const SaleClosedWorkflowDialog: React.FC<SaleClosedWorkflowDialogProps> =
 
     try {
       // 0. SALVAR OU ATUALIZAR CADASTRO OFICIAL DO CLIENTE NA TABELA CLIENTS
+      let resolvedClientId: string | null = existingClientId;
+      const finalPhone = clientForm.phone.trim() || sale.clientPhone || "";
+
       if (saveClientRecord && clientForm.name.trim()) {
         try {
           const clientPayload = {
             name: clientForm.name.trim(),
             document: clientForm.document.trim(),
-            phone: clientForm.phone.trim() || sale.clientPhone || "",
+            phone: finalPhone,
             email: clientForm.email.trim() || sale.clientEmail || "",
             address: clientForm.address.trim(),
             city: clientForm.city.trim() || "São Paulo",
@@ -291,6 +295,7 @@ export const SaleClosedWorkflowDialog: React.FC<SaleClosedWorkflowDialogProps> =
           } else {
             const { data: newClient } = await supabase.from("clients").insert([clientPayload]).select().maybeSingle();
             if (newClient) {
+              resolvedClientId = newClient.id;
               setExistingClientId(newClient.id);
             }
           }
@@ -307,16 +312,15 @@ export const SaleClosedWorkflowDialog: React.FC<SaleClosedWorkflowDialogProps> =
 
         const osPayload = {
           ticket_number: ticketNum,
-          open_date: new Date().toISOString(),
+          open_date: new Date().toISOString().split("T")[0],
           client: clientForm.name.trim() || sale.clientName,
-          client_id: existingClientId || sale.id, // Vínculo de referência
-          client_phone: clientForm.phone.trim() || sale.clientPhone || "",
+          client_id: resolvedClientId || null,
           type: "Fabricação",
           action: osAction,
-          status: "Pronto para produção",
-          forecast_date: new Date(forecastDate).toISOString(),
+          status: "Plano de corte",
+          forecast_date: new Date(forecastDate).toISOString().split("T")[0],
           amount: totalValue,
-          notes: `Endereço de Instalação: ${clientForm.address || "A Definir"} - ${clientForm.city || ""}/${clientForm.state || ""} CEP: ${clientForm.zipCode || "N/A"}. CPF/CNPJ: ${clientForm.document || "N/A"}. Contato: ${clientForm.phone || sale.clientPhone || "N/A"}. ${sale.notes || ""}`,
+          notes: `Endereço de Instalação: ${clientForm.address || "A Definir"} - ${clientForm.city || ""}/${clientForm.state || ""} CEP: ${clientForm.zipCode || "N/A"}. CPF/CNPJ: ${clientForm.document || "N/A"}. Contato: ${finalPhone || "N/A"}. ${sale.notes || ""}`,
           priority_level: "normal",
           production_priority: 1,
         };
@@ -332,6 +336,15 @@ export const SaleClosedWorkflowDialog: React.FC<SaleClosedWorkflowDialogProps> =
           toast.error("Aviso: Falha ao gerar OS automática.");
         } else if (osData) {
           createdServiceOrderId = osData.id;
+          if (finalPhone) {
+            await saveOSClientPhone(
+              osData.id,
+              ticketNum,
+              clientForm.name.trim() || sale.clientName,
+              resolvedClientId,
+              finalPhone
+            );
+          }
         }
       }
 
