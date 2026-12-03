@@ -268,19 +268,7 @@ export const BJLPartnerChat: React.FC = () => {
 
   return (
     <>
-      {/* Botão Flutuante Mobile & Atalho Rápido */}
-      <button
-        onClick={() => setIsOpen(true)}
-        className={cn(
-          "fixed bottom-20 right-4 sm:hidden z-40 flex items-center gap-2 px-3.5 py-2.5 rounded-2xl shadow-2xl border border-amber-500/40 bg-gradient-to-r from-amber-500 to-amber-600 text-black font-black text-xs uppercase tracking-wider transition-transform active:scale-95",
-          isOpen && "hidden"
-        )}
-      >
-        <Sparkles className="h-4 w-4 fill-black" />
-        <span>Sócio IA</span>
-      </button>
-
-      {/* Drawer Lateral do Sócio IA */}
+      {/* Drawer Lateral do Sócio IA (No mobile abre pelo menu central + da barra inferior, sem botão flutuante sobrepondo conteúdo) */}
       {isOpen && (
         <div className="fixed inset-0 z-50 flex justify-end">
           {/* Backdrop leve sem blur pesado para manter 0ms de performance */}
@@ -289,7 +277,7 @@ export const BJLPartnerChat: React.FC = () => {
             onClick={() => setIsOpen(false)}
           />
 
-          <div className="relative z-10 w-full max-w-lg bg-[#090d16] border-l border-white/[0.08] shadow-2xl flex flex-col h-full overflow-hidden animate-in slide-in-from-right duration-200">
+          <div className="relative z-10 w-full max-w-lg bg-[#090d16] border-l border-white/[0.08] shadow-2xl flex flex-col h-[100dvh] safe-area-top safe-area-bottom overflow-hidden animate-in slide-in-from-right duration-200">
             {/* Header Executivo */}
             <div className="p-4 border-b border-white/[0.08] bg-[#0d1320] flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-3">

@@ -134,6 +134,7 @@ export const QuickLaunchAIDialog: React.FC<QuickLaunchAIDialogProps> = ({
   >([]);
   const [isListening, setIsListening] = useState(false);
   const [showKeyBox, setShowKeyBox] = useState(false);
+  const [mobilePane, setMobilePane] = useState<"launch" | "guide">("launch");
   const [apiKeyInput, setApiKeyInput] = useState(
     () => localStorage.getItem("bjl_gemini_api_key") || ""
   );
@@ -553,9 +554,9 @@ export const QuickLaunchAIDialog: React.FC<QuickLaunchAIDialogProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <DialogContent className="max-w-5xl w-[96vw] max-h-[92vh] p-0 gap-0 overflow-hidden bg-[#0a0e17] border border-amber-500/30 shadow-[0_25px_80px_rgba(0,0,0,0.85)] flex flex-col">
+      <DialogContent className="w-[calc(100vw-0.75rem)] sm:w-[96vw] sm:max-w-5xl max-h-[94dvh] p-0 gap-0 overflow-hidden bg-[#0a0e17] border border-amber-500/30 shadow-[0_25px_80px_rgba(0,0,0,0.85)] flex flex-col rounded-2xl">
         {/* Cabeçalho */}
-        <DialogHeader className="px-5 py-4 border-b border-white/10 bg-gradient-to-r from-amber-500/15 via-[#0f1626] to-[#0a0e17] shrink-0">
+        <DialogHeader className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-white/10 bg-gradient-to-r from-amber-500/15 via-[#0f1626] to-[#0a0e17] shrink-0 text-left">
           <div className="flex flex-wrap items-center justify-between gap-3 pr-7">
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 text-black flex items-center justify-center shadow-[0_0_24px_rgba(245,158,11,0.4)] shrink-0">
@@ -613,10 +614,43 @@ export const QuickLaunchAIDialog: React.FC<QuickLaunchAIDialogProps> = ({
           )}
         </DialogHeader>
 
+        {/* Abas Mobile (no Desktop ficam lado a lado!) */}
+        <div className="lg:hidden grid grid-cols-2 gap-1.5 p-2 bg-[#070b13] border-b border-white/10 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobilePane("launch")}
+            className={cn(
+              "h-9 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all",
+              mobilePane === "launch"
+                ? "bg-amber-500 text-black shadow-md"
+                : "bg-white/5 text-slate-300"
+            )}
+          >
+            <Zap className="h-3.5 w-3.5" />
+            Lançar
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane("guide")}
+            className={cn(
+              "h-9 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all",
+              mobilePane === "guide"
+                ? "bg-amber-500 text-black shadow-md"
+                : "bg-white/5 text-slate-300"
+            )}
+          >
+            <ClipboardList className="h-3.5 w-3.5" />
+            Colinha ({requiredDetectedCount}/6)
+          </button>
+        </div>
+
         {/* Corpo em 2 colunas: Esquerda = Lançamento | Direita = Colinha */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 flex-1 overflow-y-auto">
+        <div className="grid grid-cols-1 lg:grid-cols-12 flex-1 overflow-y-auto overscroll-contain">
           {/* COLUNA ESQUERDA: Input + Preview Editável */}
-          <div className="lg:col-span-7 p-5 space-y-5 border-b lg:border-b-0 lg:border-r border-white/10">
+          <div className={cn(
+            "lg:col-span-7 p-4 sm:p-5 space-y-4 sm:space-y-5 border-b lg:border-b-0 lg:border-r border-white/10",
+            mobilePane === "guide" ? "hidden lg:block" : "block"
+          )}>
             {/* Bloco 1: Digitação Natural */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
@@ -1137,7 +1171,10 @@ export const QuickLaunchAIDialog: React.FC<QuickLaunchAIDialogProps> = ({
           </div>
 
           {/* COLUNA DIREITA: A "COLINHA" EM ORDEM */}
-          <div className="lg:col-span-5 p-5 bg-[#070b13] space-y-4">
+          <div className={cn(
+            "lg:col-span-5 p-4 sm:p-5 bg-[#070b13] space-y-4",
+            mobilePane === "launch" ? "hidden lg:block" : "block"
+          )}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="h-7 w-7 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
@@ -1252,7 +1289,8 @@ export const QuickLaunchAIDialog: React.FC<QuickLaunchAIDialogProps> = ({
                   onClick={() => {
                     setRawText(SKELETON_TEMPLATE);
                     setDraft(null);
-                    textareaRef.current?.focus();
+                    setMobilePane("launch");
+                    setTimeout(() => textareaRef.current?.focus(), 60);
                   }}
                   className="text-[10px] font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1"
                 >
@@ -1268,6 +1306,7 @@ export const QuickLaunchAIDialog: React.FC<QuickLaunchAIDialogProps> = ({
                     type="button"
                     onClick={() => {
                       setRawText(ex.text);
+                      setMobilePane("launch");
                       handleInterpret(ex.text);
                     }}
                     className="w-full text-left p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] hover:border-amber-500/40 transition-all group space-y-1"

@@ -2086,7 +2086,7 @@ const Financeiro = () => {
 
   return (
     <div className={cn(
-      "space-y-10 transition-all duration-1000 min-h-screen p-2 animate-in fade-in",
+      "space-y-5 sm:space-y-8 transition-all duration-1000 min-h-screen p-0 sm:p-2 animate-in fade-in",
       activeTab === 'conciliacao' && (selectedAccount === 'itau' || selectedAccount === 'banco_itau') ? "bg-blue-950/15" : 
       activeTab === 'conciliacao' && selectedAccount === 'nubank' ? "bg-purple-950/10" : 
       activeTab === 'conciliacao' && selectedAccount === 'dinheiro' ? "bg-emerald-950/10" :
@@ -2103,15 +2103,15 @@ const Financeiro = () => {
           <>
             <Button
               variant="ghost"
-              className="h-11 px-5 rounded-2xl bg-gradient-to-r from-emerald-500/25 to-teal-500/15 border border-emerald-500/45 text-emerald-300 hover:bg-emerald-500 hover:text-black transition-all group w-full sm:w-auto shadow-[0_0_20px_rgba(16,185,129,0.2)]"
+              className="col-span-2 sm:col-span-1 h-11 px-4 sm:px-5 rounded-2xl bg-gradient-to-r from-emerald-500/25 to-teal-500/15 border border-emerald-500/45 text-emerald-300 hover:bg-emerald-500 hover:text-black transition-all group w-full sm:w-auto shadow-[0_0_20px_rgba(16,185,129,0.2)]"
               onClick={() => window.dispatchEvent(new CustomEvent("open-bjl-quick-launch"))}
             >
-              <Zap className="mr-2 h-4 w-4 text-emerald-400 group-hover:text-black transition-colors fill-emerald-400/30" />
-              <span className="font-display font-black text-xs uppercase tracking-wider">Lançamento Rápido IA</span>
+              <Zap className="mr-2 h-4 w-4 text-emerald-400 group-hover:text-black transition-colors fill-emerald-400/30 shrink-0" />
+              <span className="font-display font-black text-xs uppercase tracking-wider truncate">Lançamento Rápido IA</span>
             </Button>
             <Button
               variant="ghost"
-              className="h-11 px-5 rounded-2xl bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 text-amber-300 hover:bg-amber-500 hover:text-black transition-all group w-full sm:w-auto shadow-[0_0_20px_rgba(245,158,11,0.15)]"
+              className="h-10 sm:h-11 px-3 sm:px-5 rounded-2xl bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 text-amber-300 hover:bg-amber-500 hover:text-black transition-all group w-full sm:w-auto shadow-[0_0_20px_rgba(245,158,11,0.15)]"
               onClick={() => {
                 window.dispatchEvent(
                   new CustomEvent("open-bjl-partner-ai", {
@@ -2122,32 +2122,32 @@ const Financeiro = () => {
                 );
               }}
             >
-              <Sparkles className="mr-2 h-4 w-4 text-amber-400 group-hover:text-black transition-colors" />
-              <span className="font-display font-black text-xs uppercase tracking-wider">Consultar Sócio IA</span>
+              <Sparkles className="mr-1.5 sm:mr-2 h-3.5 w-3.5 sm:h-4 sm:w-4 text-amber-400 group-hover:text-black transition-colors shrink-0" />
+              <span className="font-display font-black text-[10px] sm:text-xs uppercase tracking-wider truncate">Sócio IA</span>
             </Button>
             <Button
               variant="ghost"
-              className="h-11 px-5 rounded-2xl executive-card border-metallic hover:bg-amber-500/15 hover:text-amber-300 transition-all group overflow-hidden relative w-full sm:w-auto border-amber-500/30 text-amber-300"
+              className="h-10 sm:h-11 px-3 sm:px-5 rounded-2xl executive-card border-metallic hover:bg-amber-500/15 hover:text-amber-300 transition-all group overflow-hidden relative w-full sm:w-auto border-amber-500/30 text-amber-300"
               onClick={() => window.dispatchEvent(new CustomEvent("open-bjl-xml-import"))}
             >
-              <Upload className="mr-2 h-4 w-4 text-amber-400 group-hover:scale-110 transition-transform" />
-              <span className="font-display font-bold text-xs uppercase tracking-wider">Importar XML (NF-e)</span>
+              <Upload className="mr-1.5 sm:mr-2 h-3.5 w-3.5 sm:h-4 sm:w-4 text-amber-400 group-hover:scale-110 transition-transform shrink-0" />
+              <span className="font-display font-bold text-[10px] sm:text-xs uppercase tracking-wider truncate">XML (NF-e)</span>
             </Button>
             <Button
               variant="ghost"
-              className="h-11 px-6 rounded-2xl executive-card border-metallic hover:bg-primary/10 hover:text-primary transition-all group overflow-hidden relative w-full sm:w-auto"
+              className="h-10 sm:h-11 px-3 sm:px-6 rounded-2xl executive-card border-metallic hover:bg-primary/10 hover:text-primary transition-all group overflow-hidden relative w-full sm:w-auto"
               onClick={handleNewTransaction}
             >
-              <Plus className="mr-2.5 h-4 w-4 text-primary group-hover:scale-125 transition-transform" />
-              <span className="font-display font-bold text-xs uppercase tracking-wider">Novo Lançamento</span>
+              <Plus className="mr-1.5 sm:mr-2.5 h-3.5 w-3.5 sm:h-4 sm:w-4 text-primary group-hover:scale-125 transition-transform shrink-0" />
+              <span className="font-display font-bold text-[10px] sm:text-xs uppercase tracking-wider truncate">Novo Manual</span>
             </Button>
             <Button
               variant="ghost"
-              className="h-11 px-6 rounded-2xl executive-card border-metallic hover:bg-emerald-500/10 hover:text-emerald-400 transition-all group overflow-hidden relative w-full sm:w-auto"
+              className="h-10 sm:h-11 px-3 sm:px-6 rounded-2xl executive-card border-metallic hover:bg-emerald-500/10 hover:text-emerald-400 transition-all group overflow-hidden relative w-full sm:w-auto"
               onClick={handleNewTransfer}
             >
-              <TrendingUp className="mr-2.5 h-4 w-4 text-emerald-400 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 transition-transform" />
-              <span className="font-display font-bold text-xs uppercase tracking-wider">Transferência</span>
+              <TrendingUp className="mr-1.5 sm:mr-2.5 h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-400 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 transition-transform shrink-0" />
+              <span className="font-display font-bold text-[10px] sm:text-xs uppercase tracking-wider truncate">Transferência</span>
             </Button>
           </>
         }
@@ -2599,16 +2599,6 @@ const Financeiro = () => {
             </div>
           </div>
         </div>
-      )}
-      {/* Floating Action Button for Mobile */}
-      {activeTab === 'lancamentos' && (
-        <Button
-          onClick={handleNewTransaction}
-          className="lg:hidden fixed bottom-24 right-6 h-14 w-14 rounded-full shadow-2xl z-40 gap-0 p-0 flex items-center justify-center animate-in fade-in zoom-in duration-300"
-          size="icon"
-        >
-          <Plus className="h-7 w-7" />
-        </Button>
       )}
     </div>
   );

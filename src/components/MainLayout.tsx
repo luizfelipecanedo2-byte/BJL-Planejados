@@ -84,7 +84,14 @@ const MainLayout = () => {
         return localStorage.getItem("ui_sounds") !== "false";
     });
 
+    const [isQuickSheetOpen, setIsQuickSheetOpen] = useState(false);
+
     const [rotationMode, setRotationMode] = useState<"normal" | "cw" | "ccw">(() => {
+        // Nunca inicia girado em celulares (< 768px) para evitar tela presa na horizontal
+        if (typeof window !== "undefined" && window.innerWidth < 768) {
+            localStorage.removeItem("bjl_page_rotation_mode");
+            return "normal";
+        }
         const saved = localStorage.getItem("bjl_page_rotation_mode");
         if (saved === "cw" || saved === "ccw") return saved;
         return "normal";
@@ -541,7 +548,9 @@ const MainLayout = () => {
         >
             <CommandMenu />
             <div className="aurora-bg" />
-            <FloatingSawdustBackground />
+            <div className="hidden md:block">
+                <FloatingSawdustBackground />
+            </div>
 
             <aside
                 style={
@@ -731,20 +740,22 @@ const MainLayout = () => {
             </aside>
 
             <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden relative z-10">
-                <header className="h-16 md:h-[72px] shrink-0 glass-panel-pro backdrop-blur-2xl flex items-center justify-between px-4 md:px-8 sticky top-0 z-30 border-b border-white/[0.08] shadow-2xl">
-                    <div className="flex items-center gap-4 md:gap-6 flex-1 min-w-0">
-                        <div className="lg:hidden flex items-center gap-2.5">
-                            <button
-                                onClick={() => setIsSidebarOpen(true)}
-                                className="p-2.5 rounded-xl bg-white/5 border border-white/10 text-foreground hover:text-primary transition-colors flex items-center justify-center shrink-0"
-                                title="Abrir Menu Completo"
-                            >
-                                <Menu className="h-5 w-5" />
-                            </button>
-                            <img src={settings?.logo_url || "/logo-bjl.png"} alt={settings?.name || "BJL"} className="h-9 w-9 object-contain rounded-xl border border-primary/30" />
-                            <div className="flex flex-col">
-                                <h1 className="text-base font-display font-black shimmer-gold leading-none uppercase">{settings?.name?.split(' ')[0] || "BJL"}</h1>
-                                <span className="text-[7px] font-mono uppercase tracking-[0.2em] font-bold text-primary/70">{settings?.name?.split(' ').slice(1).join(' ') || "Planejados"}</span>
+                <header className="min-h-[56px] md:h-[72px] safe-area-top shrink-0 glass-panel-pro backdrop-blur-2xl flex items-center justify-between px-3 md:px-8 sticky top-0 z-30 border-b border-white/[0.08] shadow-xl">
+                    <div className="flex items-center gap-3 md:gap-6 flex-1 min-w-0">
+                        {/* Topo Mobile estilo App Nativo: Logo + Nome da Tela Atual */}
+                        <div className="lg:hidden flex items-center gap-2.5 min-w-0">
+                            <img
+                                src={settings?.logo_url || "/logo-bjl.png"}
+                                alt={settings?.name || "BJL"}
+                                className="h-8 w-8 object-contain rounded-xl border border-primary/40 bg-black/50 p-0.5 shrink-0"
+                            />
+                            <div className="flex flex-col min-w-0">
+                                <h1 className="text-sm font-display font-black text-white leading-tight truncate">
+                                    {currentSectionName}
+                                </h1>
+                                <span className="text-[9px] font-mono uppercase tracking-[0.18em] font-bold text-primary/80 truncate">
+                                    {settings?.name || "BJL Planejados"}
+                                </span>
                             </div>
                         </div>
 
@@ -795,151 +806,192 @@ const MainLayout = () => {
                         </Magnetic>
                     </div>
 
-                    <div className="flex items-center gap-1.5 sm:gap-2.5">
-                        {/* Botão Global para Virar a PÁGINA TODA (Financeiro, Medição, CRM, tudo) no Tablet com Teclado */}
-                        <div className="inline-flex items-center gap-1">
-                            <Button
+                    {/* Ações do Topo — Limpas e espaçosas no Mobile, completas no Desktop/Tablet */}
+                    <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+                        {/* Botão Mobile de Lançamento Rápido IA (1 toque!) */}
+                        {role === 'admin' && (
+                            <button
                                 type="button"
-                                variant="outline"
-                                size="sm"
                                 onClick={() => {
                                     playClickSound();
-                                    toggleScreenOrientation();
+                                    window.dispatchEvent(new CustomEvent('open-bjl-quick-launch'));
                                 }}
-                                className={cn(
-                                    "h-9 px-3 rounded-xl font-display font-black text-[11px] uppercase tracking-wider gap-1.5 transition-all",
-                                    isHorizontalForced
-                                        ? "bg-amber-500 text-black border-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.35)]"
-                                        : "bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/40"
-                                )}
-                                title="Gira o sistema inteiro (Financeiro, Medição, Menu) em 90° para usar no Tablet com Teclado"
+                                className="lg:hidden inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-emerald-500/20 active:bg-emerald-500/35 border border-emerald-500/40 text-emerald-300 font-display font-black text-[11px] uppercase tracking-wider active:scale-95 transition-all"
+                                title="Lançamento Rápido com IA"
                             >
-                                <RotateCw className="h-3.5 w-3.5" />
-                                <span>{isHorizontalForced ? "Voltar Vertical" : "Virar Horizontal"}</span>
-                            </Button>
+                                <Zap className="h-3.5 w-3.5 text-emerald-400 fill-emerald-400/30" />
+                                <span>Rápido</span>
+                            </button>
+                        )}
 
-                            {isHorizontalForced && (
+                        {/* Busca rápida no Mobile */}
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                                playClickSound();
+                                const e = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, metaKey: true, bubbles: true });
+                                document.dispatchEvent(e);
+                            }}
+                            className="md:hidden h-9 w-9 rounded-xl bg-white/5 border border-white/10 text-muted-foreground hover:text-primary active:scale-95"
+                            title="Pesquisar"
+                        >
+                            <Search className="h-4 w-4" />
+                        </Button>
+
+                        {/* Botão de Rotação: APENAS em Tablet/Desktop (ou se estiver girado, para sair). Nunca aparece no celular para evitar toque acidental! */}
+                        {(isHorizontalForced || location.pathname === "/admin/medicao") && (
+                            <div className={cn("items-center gap-1", isHorizontalForced ? "inline-flex" : "hidden md:inline-flex")}>
                                 <Button
                                     type="button"
                                     variant="outline"
                                     size="sm"
                                     onClick={() => {
                                         playClickSound();
-                                        flipHorizontalSide();
+                                        toggleScreenOrientation();
                                     }}
-                                    className="h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 border-white/20 text-white font-black text-[10px] uppercase"
-                                    title="Inverter o lado da tela horizontal (caso tenha ficado de cabeça para baixo no teclado)"
+                                    className={cn(
+                                        "h-9 px-3 rounded-xl font-display font-black text-[11px] uppercase tracking-wider gap-1.5 transition-all",
+                                        isHorizontalForced
+                                            ? "bg-amber-500 text-black border-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.35)]"
+                                            : "bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/40"
+                                    )}
+                                    title="Gira a tela em 90° para usar no Tablet com Teclado"
                                 >
-                                    ⇄ Inverter Lado
+                                    <RotateCw className="h-3.5 w-3.5" />
+                                    <span>{isHorizontalForced ? "Voltar Vertical" : "Virar Horizontal"}</span>
                                 </Button>
-                            )}
+
+                                {isHorizontalForced && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => {
+                                            playClickSound();
+                                            flipHorizontalSide();
+                                        }}
+                                        className="h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 border-white/20 text-white font-black text-[10px] uppercase"
+                                        title="Inverter o lado da tela horizontal"
+                                    >
+                                        ⇄ Inverter
+                                    </Button>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Global Quick Create Launcher (+ Ação Rápida) — Desktop/Tablet (no mobile fica no botão central + da barra inferior!) */}
+                        <div className="hidden lg:block">
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button
+                                        onClick={playClickSound}
+                                        className="h-9 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-display font-bold text-xs gap-1.5 shadow-[0_0_20px_hsl(var(--primary)/0.25)] transition-all hover:scale-105"
+                                    >
+                                        <Plus className="h-4 w-4 stroke-[2.5]" />
+                                        <span>Ação Rápida</span>
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-60 p-2 bg-[#0d0d12]/95 backdrop-blur-2xl border border-white/10 text-white rounded-2xl shadow-2xl z-50">
+                                    <DropdownMenuLabel className="text-[9px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-2.5 py-1.5">
+                                        Criação Instantânea (1 Clique)
+                                    </DropdownMenuLabel>
+                                    <DropdownMenuItem onClick={() => navigate("/admin?new=true")} className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-primary/15 hover:text-primary text-xs font-semibold">
+                                        <TrendingUp className="h-4 w-4 text-primary" />
+                                        <span>Novo Negócio / Lead no CRM</span>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => navigate("/admin/orcamento?new=true")} className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-amber-500/15 hover:text-amber-400 text-xs font-semibold">
+                                        <Calculator className="h-4 w-4 text-amber-400" />
+                                        <span>Novo Orçamento com IA</span>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => navigate("/admin/medicao")} className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-amber-500/15 hover:text-amber-300 text-xs font-semibold">
+                                        <Ruler className="h-4 w-4 text-amber-300" />
+                                        <span>Nova Medição Tablet IA</span>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => navigate("/admin/ordem-servico?new=true")} className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-cyan-500/15 hover:text-cyan-400 text-xs font-semibold">
+                                        <ClipboardList className="h-4 w-4 text-cyan-400" />
+                                        <span>Nova Ordem de Serviço</span>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => navigate("/admin/tarefas?new=true")} className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-emerald-500/15 hover:text-emerald-400 text-xs font-semibold">
+                                        <CheckSquare className="h-4 w-4 text-emerald-400" />
+                                        <span>Nova Tarefa na Fábrica</span>
+                                    </DropdownMenuItem>
+                                    {role === 'admin' && (
+                                        <>
+                                            <DropdownMenuSeparator className="bg-white/10 my-1" />
+                                            <DropdownMenuItem
+                                                onClick={() => window.dispatchEvent(new CustomEvent('open-bjl-quick-launch'))}
+                                                className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-bold"
+                                            >
+                                                <Zap className="h-4 w-4 text-amber-400 fill-amber-400/30" />
+                                                <span>Lançamento Rápido IA (Compra/Pix)</span>
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem onClick={() => navigate("/admin/financeiro?new=true")} className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-purple-500/15 hover:text-purple-400 text-xs font-semibold">
+                                                <DollarSign className="h-4 w-4 text-purple-400" />
+                                                <span>Novo Lançamento Financeiro</span>
+                                            </DropdownMenuItem>
+                                        </>
+                                    )}
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                         </div>
 
-                        {/* Global Quick Create Launcher (+ Criar) */}
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button
-                                    onClick={playClickSound}
-                                    className="h-9 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-display font-bold text-xs gap-1.5 shadow-[0_0_20px_hsl(var(--primary)/0.25)] transition-all hover:scale-105"
-                                >
-                                    <Plus className="h-4 w-4 stroke-[2.5]" />
-                                    <span className="hidden sm:inline">Ação Rápida</span>
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-60 p-2 bg-[#0d0d12]/95 backdrop-blur-2xl border border-white/10 text-white rounded-2xl shadow-2xl z-50">
-                                <DropdownMenuLabel className="text-[9px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-2.5 py-1.5">
-                                    Criação Instantânea (1 Clique)
-                                </DropdownMenuLabel>
-                                <DropdownMenuItem onClick={() => navigate("/admin?new=true")} className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-primary/15 hover:text-primary text-xs font-semibold">
-                                    <TrendingUp className="h-4 w-4 text-primary" />
-                                    <span>Novo Negócio / Lead no CRM</span>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => navigate("/admin/orcamento?new=true")} className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-amber-500/15 hover:text-amber-400 text-xs font-semibold">
-                                    <Calculator className="h-4 w-4 text-amber-400" />
-                                    <span>Novo Orçamento com IA</span>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => navigate("/admin/medicao")} className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-amber-500/15 hover:text-amber-300 text-xs font-semibold">
-                                    <Ruler className="h-4 w-4 text-amber-300" />
-                                    <span>Nova Medição Tablet IA</span>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => navigate("/admin/ordem-servico?new=true")} className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-cyan-500/15 hover:text-cyan-400 text-xs font-semibold">
-                                    <ClipboardList className="h-4 w-4 text-cyan-400" />
-                                    <span>Nova Ordem de Serviço</span>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => navigate("/admin/tarefas?new=true")} className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-emerald-500/15 hover:text-emerald-400 text-xs font-semibold">
-                                    <CheckSquare className="h-4 w-4 text-emerald-400" />
-                                    <span>Nova Tarefa na Fábrica</span>
-                                </DropdownMenuItem>
-                                {role === 'admin' && (
-                                    <>
-                                        <DropdownMenuSeparator className="bg-white/10 my-1" />
-                                        <DropdownMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent('open-bjl-quick-launch'))}
-                                            className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-bold"
-                                        >
-                                            <Zap className="h-4 w-4 text-amber-400 fill-amber-400/30" />
-                                            <span>Lançamento Rápido IA (Compra/Pix)</span>
-                                        </DropdownMenuItem>
-                                        <DropdownMenuItem onClick={() => navigate("/admin/financeiro?new=true")} className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-purple-500/15 hover:text-purple-400 text-xs font-semibold">
-                                            <DollarSign className="h-4 w-4 text-purple-400" />
-                                            <span>Novo Lançamento Financeiro</span>
-                                        </DropdownMenuItem>
-                                    </>
-                                )}
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-
-                        <div className="h-5 w-px bg-white/10 hidden sm:block" />
+                        <div className="h-5 w-px bg-white/10 hidden lg:block" />
                         
                         <div className="flex items-center gap-1">
-                             <PWAInstallButton variant="minimal" className="mr-0.5" />
-                             <Magnetic range={25} strength={0.25}>
-                                 <Button
-                                     variant="ghost"
-                                     size="icon"
-                                     onClick={() => {
-                                         playClickSound();
-                                         setIsThemePanelOpen(true);
-                                     }}
-                                     onMouseEnter={playHoverSound}
-                                     className="h-9 w-9 text-muted-foreground hover:text-primary rounded-xl transition-all relative group"
-                                     title="Personalizar Tema"
-                                 >
-                                     <Palette className="h-4 w-4 group-hover:rotate-12 transition-transform duration-300" />
-                                     <span className="absolute top-1.5 right-1.5 flex h-1.5 w-1.5">
-                                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
-                                         <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-primary"></span>
-                                     </span>
-                                 </Button>
-                             </Magnetic>
-                             <Magnetic range={25} strength={0.25}>
-                                 <Button
-                                     variant="ghost"
-                                     size="icon"
-                                     onClick={toggleSounds}
-                                     onMouseEnter={playHoverSound}
-                                     className="h-9 w-9 text-muted-foreground hover:text-primary rounded-xl transition-all"
-                                     title={soundsEnabled ? "Desativar Sons" : "Ativar Sons"}
-                                 >
-                                     {soundsEnabled ? <Volume2 className="h-4 w-4 text-primary" /> : <VolumeX className="h-4 w-4" />}
-                                 </Button>
-                             </Magnetic>
+                             <div className="hidden lg:flex items-center gap-1">
+                                 <PWAInstallButton variant="minimal" className="mr-0.5" />
+                                 <Magnetic range={25} strength={0.25}>
+                                     <Button
+                                         variant="ghost"
+                                         size="icon"
+                                         onClick={() => {
+                                             playClickSound();
+                                             setIsThemePanelOpen(true);
+                                         }}
+                                         onMouseEnter={playHoverSound}
+                                         className="h-9 w-9 text-muted-foreground hover:text-primary rounded-xl transition-all relative group"
+                                         title="Personalizar Tema"
+                                     >
+                                         <Palette className="h-4 w-4 group-hover:rotate-12 transition-transform duration-300" />
+                                         <span className="absolute top-1.5 right-1.5 flex h-1.5 w-1.5">
+                                             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
+                                             <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-primary"></span>
+                                         </span>
+                                     </Button>
+                                 </Magnetic>
+                                 <Magnetic range={25} strength={0.25}>
+                                     <Button
+                                         variant="ghost"
+                                         size="icon"
+                                         onClick={toggleSounds}
+                                         onMouseEnter={playHoverSound}
+                                         className="h-9 w-9 text-muted-foreground hover:text-primary rounded-xl transition-all"
+                                         title={soundsEnabled ? "Desativar Sons" : "Ativar Sons"}
+                                     >
+                                         {soundsEnabled ? <Volume2 className="h-4 w-4 text-primary" /> : <VolumeX className="h-4 w-4" />}
+                                     </Button>
+                                 </Magnetic>
+                             </div>
                              <NotificationBell />
-                             <Magnetic range={25} strength={0.25}>
-                                 <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-9 w-9 text-muted-foreground hover:text-primary rounded-xl transition-all"
-                                    onClick={() => {
-                                        playClickSound();
-                                        navigate("/admin/configuracoes");
-                                    }}
-                                    onMouseEnter={playHoverSound}
-                                    title="Configurações"
-                                >
-                                    <Settings className="h-4 w-4" />
-                                </Button>
-                             </Magnetic>
+                             <div className="hidden lg:block">
+                                 <Magnetic range={25} strength={0.25}>
+                                     <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-9 w-9 text-muted-foreground hover:text-primary rounded-xl transition-all"
+                                        onClick={() => {
+                                            playClickSound();
+                                            navigate("/admin/configuracoes");
+                                        }}
+                                        onMouseEnter={playHoverSound}
+                                        title="Configurações"
+                                    >
+                                        <Settings className="h-4 w-4" />
+                                    </Button>
+                                 </Magnetic>
+                             </div>
                         </div>
                     </div>
                 </header>
@@ -1018,95 +1070,297 @@ const MainLayout = () => {
                 </main>
             </div>
 
-            {/* Mobile / Tablet Bottom Navigation - Oculta quando o modo Horizontal de Teclado estiver ativo */}
+            {/* Barra de Navegação Inferior Nativa (Estilo Aplicativo iOS / Android) */}
             <nav className={cn(
-                "fixed bottom-0 left-0 right-0 z-50 glass-card border-t border-white/10 grid grid-cols-6 h-[72px] px-1 shadow-2xl safe-area-bottom backdrop-blur-xl bg-background/90",
+                "fixed bottom-0 left-0 right-0 z-40 border-t border-white/10 bg-[#120b06]/95 backdrop-blur-2xl shadow-[0_-10px_40px_rgba(0,0,0,0.65)] safe-area-bottom",
                 isHorizontalForced ? "hidden" : "lg:hidden"
             )}>
-                <Link
-                    to="/admin"
-                    onClick={playClickSound}
-                    className={cn(
-                        "flex flex-col items-center justify-center h-full space-y-1 transition-all",
-                        location.pathname === "/admin"
-                            ? "text-primary font-bold"
-                            : "text-muted-foreground hover:text-foreground active:scale-95"
-                    )}
-                >
-                    <TrendingUp className={cn("h-5 w-5", location.pathname === "/admin" ? "scale-110 drop-shadow-[0_0_8px_rgba(var(--primary),0.5)]" : "")} />
-                    <span className="text-[10px] text-center font-bold tracking-tight truncate w-full">CRM</span>
-                </Link>
+                <div className="grid grid-cols-5 items-center h-[64px] px-2 max-w-xl mx-auto">
+                    <Link
+                        to={role === 'admin' ? "/admin" : "/admin/ordem-servico"}
+                        onClick={playClickSound}
+                        className={cn(
+                            "flex flex-col items-center justify-center h-full gap-1 transition-all active:scale-90",
+                            (role === 'admin' ? location.pathname === "/admin" : location.pathname === "/admin/ordem-servico")
+                                ? "text-primary font-bold"
+                                : "text-muted-foreground hover:text-foreground"
+                        )}
+                    >
+                        <TrendingUp className={cn("h-5 w-5 transition-transform", (role === 'admin' ? location.pathname === "/admin" : location.pathname === "/admin/ordem-servico") && "scale-110")} />
+                        <span className="text-[10px] font-bold tracking-tight leading-none">{role === 'admin' ? "Início" : "OS"}</span>
+                    </Link>
 
-                <Link
-                    to="/admin/medicao"
-                    onClick={playClickSound}
-                    className={cn(
-                        "flex flex-col items-center justify-center h-full space-y-1 transition-all",
-                        location.pathname === "/admin/medicao"
-                            ? "text-primary font-bold"
-                            : "text-muted-foreground hover:text-foreground active:scale-95"
+                    {role === 'admin' ? (
+                        <Link
+                            to="/admin/financeiro"
+                            onClick={playClickSound}
+                            className={cn(
+                                "flex flex-col items-center justify-center h-full gap-1 transition-all active:scale-90 relative",
+                                location.pathname === "/admin/financeiro"
+                                    ? "text-primary font-bold"
+                                    : "text-muted-foreground hover:text-foreground"
+                            )}
+                        >
+                            <div className="relative">
+                                <DollarSign className={cn("h-5 w-5 transition-transform", location.pathname === "/admin/financeiro" && "scale-110")} />
+                                {(overdueCount + todayDueCount) > 0 && (
+                                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center shadow-md">
+                                        {overdueCount + todayDueCount > 9 ? "9+" : overdueCount + todayDueCount}
+                                    </span>
+                                )}
+                            </div>
+                            <span className="text-[10px] font-bold tracking-tight leading-none">Financeiro</span>
+                        </Link>
+                    ) : (
+                        <Link
+                            to="/admin/medicao"
+                            onClick={playClickSound}
+                            className={cn(
+                                "flex flex-col items-center justify-center h-full gap-1 transition-all active:scale-90",
+                                location.pathname === "/admin/medicao"
+                                    ? "text-primary font-bold"
+                                    : "text-muted-foreground hover:text-foreground"
+                            )}
+                        >
+                            <Ruler className={cn("h-5 w-5 transition-transform", location.pathname === "/admin/medicao" && "scale-110")} />
+                            <span className="text-[10px] font-bold tracking-tight leading-none">Medição</span>
+                        </Link>
                     )}
-                >
-                    <Ruler className={cn("h-5 w-5", location.pathname === "/admin/medicao" ? "scale-110 drop-shadow-[0_0_8px_rgba(var(--primary),0.5)]" : "")} />
-                    <span className="text-[10px] text-center font-bold tracking-tight truncate w-full">Medição</span>
-                </Link>
-                <Link
-                    to="/admin/orcamento"
-                    onClick={playClickSound}
-                    className={cn(
-                        "flex flex-col items-center justify-center h-full space-y-1 transition-all",
-                        location.pathname === "/admin/orcamento"
-                            ? "text-primary font-bold"
-                            : "text-muted-foreground hover:text-foreground active:scale-95"
-                    )}
-                >
-                    <Calculator className={cn("h-5 w-5", location.pathname === "/admin/orcamento" ? "scale-110 drop-shadow-[0_0_8px_rgba(var(--primary),0.5)]" : "")} />
-                    <span className="text-[10px] text-center font-bold tracking-tight truncate w-full">Orçamento</span>
-                </Link>
 
-                <Link
-                    to="/admin/tarefas"
-                    onClick={playClickSound}
-                    className={cn(
-                        "flex flex-col items-center justify-center h-full space-y-1 transition-all",
-                        location.pathname === "/admin/tarefas"
-                            ? "text-primary font-bold"
-                            : "text-muted-foreground hover:text-foreground active:scale-95"
-                    )}
-                >
-                    <CheckSquare className={cn("h-5 w-5", location.pathname === "/admin/tarefas" ? "scale-110 drop-shadow-[0_0_8px_rgba(var(--primary),0.5)]" : "")} />
-                    <span className="text-[10px] text-center font-bold tracking-tight truncate w-full">Tarefas</span>
-                </Link>
+                    {/* Botão Central Elevado (+) — Abre Bottom Sheet de Ações Rápidas */}
+                    <div className="flex items-center justify-center -mt-5">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                playClickSound();
+                                setIsQuickSheetOpen(true);
+                            }}
+                            aria-label="Ações Rápidas"
+                            className="h-14 w-14 rounded-2xl bg-gradient-to-br from-amber-400 via-amber-500 to-amber-600 text-black flex items-center justify-center shadow-[0_8px_24px_rgba(245,158,11,0.45)] border-2 border-[#1b1109] active:scale-90 transition-transform"
+                        >
+                            <Plus className="h-7 w-7 stroke-[2.8]" />
+                        </button>
+                    </div>
 
-                <Link
-                    to="/admin/financeiro"
-                    onClick={playClickSound}
-                    className={cn(
-                        "flex flex-col items-center justify-center h-full space-y-1 transition-all",
-                        location.pathname === "/admin/financeiro"
-                            ? "text-primary font-bold"
-                            : "text-muted-foreground hover:text-foreground active:scale-95"
-                    )}
-                >
-                    <DollarSign className={cn("h-5 w-5", location.pathname === "/admin/financeiro" ? "scale-110 drop-shadow-[0_0_8px_rgba(var(--primary),0.5)]" : "")} />
-                    <span className="text-[10px] text-center font-bold tracking-tight truncate w-full">Financeiro</span>
-                </Link>
+                    <Link
+                        to="/admin/tarefas"
+                        onClick={playClickSound}
+                        className={cn(
+                            "flex flex-col items-center justify-center h-full gap-1 transition-all active:scale-90",
+                            location.pathname === "/admin/tarefas"
+                                ? "text-primary font-bold"
+                                : "text-muted-foreground hover:text-foreground"
+                        )}
+                    >
+                        <CheckSquare className={cn("h-5 w-5 transition-transform", location.pathname === "/admin/tarefas" && "scale-110")} />
+                        <span className="text-[10px] font-bold tracking-tight leading-none">Tarefas</span>
+                    </Link>
 
-                <button
-                    type="button"
-                    onClick={() => {
-                        playClickSound();
-                        setIsSidebarOpen(true);
-                    }}
-                    className={cn(
-                        "flex flex-col items-center justify-center h-full space-y-1 transition-all text-muted-foreground hover:text-primary active:scale-95",
-                        isSidebarOpen ? "text-primary font-bold" : ""
-                    )}
-                >
-                    <Menu className="h-5 w-5" />
-                    <span className="text-[10px] text-center font-bold tracking-tight truncate w-full">Mais</span>
-                </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            playClickSound();
+                            setIsSidebarOpen(true);
+                        }}
+                        className={cn(
+                            "flex flex-col items-center justify-center h-full gap-1 transition-all text-muted-foreground hover:text-primary active:scale-90",
+                            isSidebarOpen && "text-primary font-bold"
+                        )}
+                    >
+                        <Menu className="h-5 w-5" />
+                        <span className="text-[10px] font-bold tracking-tight leading-none">Menu</span>
+                    </button>
+                </div>
             </nav>
+
+            {/* Bottom Sheet Nativo de Ações Rápidas (Mobile) */}
+            <AnimatePresence>
+                {isQuickSheetOpen && (
+                    <>
+                        <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            onClick={() => setIsQuickSheetOpen(false)}
+                            className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 lg:hidden"
+                        />
+                        <motion.div
+                            initial={{ y: "100%" }}
+                            animate={{ y: 0 }}
+                            exit={{ y: "100%" }}
+                            transition={{ type: "spring", damping: 28, stiffness: 280 }}
+                            className="fixed left-0 right-0 bottom-0 z-50 bg-[#0d1018] border-t border-amber-500/30 rounded-t-3xl p-5 pb-7 safe-area-bottom shadow-[0_-20px_60px_rgba(0,0,0,0.85)] lg:hidden max-h-[85dvh] overflow-y-auto"
+                        >
+                            {/* Alça estilo App Nativo */}
+                            <div className="w-10 h-1.5 rounded-full bg-white/20 mx-auto mb-4" />
+
+                            <div className="flex items-center justify-between mb-4">
+                                <div>
+                                    <h3 className="text-sm font-display font-black uppercase tracking-wider text-white">
+                                        Ações Rápidas
+                                    </h3>
+                                    <p className="text-[11px] text-slate-400">
+                                        Toque para criar ou lançar em segundos
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsQuickSheetOpen(false)}
+                                    className="h-9 w-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-slate-400 active:scale-95"
+                                >
+                                    <X className="h-4 w-4" />
+                                </button>
+                            </div>
+
+                            {/* Destaque Principal: Lançamento Rápido IA + Sócio IA */}
+                            {role === 'admin' && (
+                                <div className="grid grid-cols-1 gap-2.5 mb-4">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            playClickSound();
+                                            setIsQuickSheetOpen(false);
+                                            window.dispatchEvent(new CustomEvent('open-bjl-quick-launch'));
+                                        }}
+                                        className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500/20 via-teal-500/15 to-emerald-500/10 border border-emerald-500/40 flex items-center gap-3.5 text-left active:scale-[0.98] transition-transform"
+                                    >
+                                        <div className="h-11 w-11 rounded-xl bg-emerald-500 text-black flex items-center justify-center shrink-0 shadow-lg shadow-emerald-500/30">
+                                            <Zap className="h-5 w-5 fill-black" />
+                                        </div>
+                                        <div className="min-w-0 flex-1">
+                                            <span className="text-sm font-black text-white block">Lançamento Rápido com IA</span>
+                                            <span className="text-[11px] text-emerald-200/80 block truncate">
+                                                Cartão Itaú (dia 20), Nubank (dia 14) ou Pix
+                                            </span>
+                                        </div>
+                                        <ChevronRight className="h-4 w-4 text-emerald-400 shrink-0" />
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            playClickSound();
+                                            setIsQuickSheetOpen(false);
+                                            window.dispatchEvent(new CustomEvent('open-bjl-partner-ai'));
+                                        }}
+                                        className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/20 via-amber-600/10 to-transparent border border-amber-500/40 flex items-center gap-3.5 text-left active:scale-[0.98] transition-transform"
+                                    >
+                                        <div className="h-11 w-11 rounded-xl bg-amber-500 text-black flex items-center justify-center shrink-0 shadow-lg shadow-amber-500/30">
+                                            <Sparkles className="h-5 w-5 fill-black" />
+                                        </div>
+                                        <div className="min-w-0 flex-1">
+                                            <span className="text-sm font-black text-white block">Consultar Sócio IA</span>
+                                            <span className="text-[11px] text-amber-200/80 block truncate">
+                                                Caixa, contas a vencer, margens e fábrica
+                                            </span>
+                                        </div>
+                                        <ChevronRight className="h-4 w-4 text-amber-400 shrink-0" />
+                                    </button>
+                                </div>
+                            )}
+
+                            {/* Grade 2x3 de Atalhos Rápidos */}
+                            <div className="grid grid-cols-2 gap-2.5">
+                                {role === 'admin' && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            playClickSound();
+                                            setIsQuickSheetOpen(false);
+                                            navigate("/admin/financeiro?new=true");
+                                        }}
+                                        className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center gap-2.5 text-left active:scale-95 transition-transform"
+                                    >
+                                        <div className="h-9 w-9 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0">
+                                            <DollarSign className="h-4 w-4" />
+                                        </div>
+                                        <span className="text-xs font-bold text-white leading-tight">Lançamento Manual</span>
+                                    </button>
+                                )}
+
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        playClickSound();
+                                        setIsQuickSheetOpen(false);
+                                        navigate("/admin/medicao");
+                                    }}
+                                    className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center gap-2.5 text-left active:scale-95 transition-transform"
+                                >
+                                    <div className="h-9 w-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+                                        <Ruler className="h-4 w-4" />
+                                    </div>
+                                    <span className="text-xs font-bold text-white leading-tight">Medição IA</span>
+                                </button>
+
+                                {role === 'admin' && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            playClickSound();
+                                            setIsQuickSheetOpen(false);
+                                            navigate("/admin/orcamento?new=true");
+                                        }}
+                                        className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center gap-2.5 text-left active:scale-95 transition-transform"
+                                    >
+                                        <div className="h-9 w-9 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center shrink-0">
+                                            <Calculator className="h-4 w-4" />
+                                        </div>
+                                        <span className="text-xs font-bold text-white leading-tight">Novo Orçamento</span>
+                                    </button>
+                                )}
+
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        playClickSound();
+                                        setIsQuickSheetOpen(false);
+                                        navigate("/admin/ordem-servico?new=true");
+                                    }}
+                                    className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center gap-2.5 text-left active:scale-95 transition-transform"
+                                >
+                                    <div className="h-9 w-9 rounded-xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center shrink-0">
+                                        <ClipboardList className="h-4 w-4" />
+                                    </div>
+                                    <span className="text-xs font-bold text-white leading-tight">Nova OS</span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        playClickSound();
+                                        setIsQuickSheetOpen(false);
+                                        navigate("/admin/tarefas?new=true");
+                                    }}
+                                    className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center gap-2.5 text-left active:scale-95 transition-transform"
+                                >
+                                    <div className="h-9 w-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                                        <CheckSquare className="h-4 w-4" />
+                                    </div>
+                                    <span className="text-xs font-bold text-white leading-tight">Nova Tarefa</span>
+                                </button>
+
+                                {role === 'admin' && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            playClickSound();
+                                            setIsQuickSheetOpen(false);
+                                            navigate("/admin?new=true");
+                                        }}
+                                        className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center gap-2.5 text-left active:scale-95 transition-transform"
+                                    >
+                                        <div className="h-9 w-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                                            <TrendingUp className="h-4 w-4" />
+                                        </div>
+                                        <span className="text-xs font-bold text-white leading-tight">Nova Venda CRM</span>
+                                    </button>
+                                )}
+                            </div>
+                        </motion.div>
+                    </>
+                )}
+            </AnimatePresence>
 
             {/* Gaveta de Navegação Mobile Completa (Drawer) */}
             <AnimatePresence>
@@ -1124,7 +1378,7 @@ const MainLayout = () => {
                             animate={{ x: 0 }}
                             exit={{ x: "-100%" }}
                             transition={{ type: "spring", damping: 26, stiffness: 220 }}
-                            className="fixed left-0 top-0 bottom-0 w-[85vw] max-w-[340px] bg-background/95 backdrop-blur-2xl border-r border-white/10 z-50 p-5 shadow-2xl flex flex-col justify-between lg:hidden"
+                            className="fixed left-0 top-0 bottom-0 w-[85vw] max-w-[340px] bg-background/95 backdrop-blur-2xl border-r border-white/10 z-50 p-5 safe-area-top safe-area-bottom shadow-2xl flex flex-col justify-between lg:hidden"
                         >
                             <div className="flex flex-col min-h-0 flex-1">
                                 {/* Header da Gaveta */}
@@ -1218,6 +1472,21 @@ const MainLayout = () => {
                                     >
                                         {soundsEnabled ? <Volume2 className="h-3.5 w-3.5 text-primary" /> : <VolumeX className="h-3.5 w-3.5" />}
                                         {soundsEnabled ? "Som On" : "Som Off"}
+                                    </Button>
+                                </div>
+                                <div className="hidden md:block">
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => {
+                                            playClickSound();
+                                            setIsSidebarOpen(false);
+                                            toggleScreenOrientation();
+                                        }}
+                                        className="w-full h-9 text-[10px] font-black uppercase tracking-wider rounded-xl border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 flex items-center justify-center gap-1.5"
+                                    >
+                                        <RotateCw className="h-3.5 w-3.5" />
+                                        {isHorizontalForced ? "Voltar Tela Vertical" : "Modo Tablet Horizontal (90°)"}
                                     </Button>
                                 </div>
                                 <Button
