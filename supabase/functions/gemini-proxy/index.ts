@@ -379,6 +379,113 @@ Retorne EXATAMENTE um JSON com:
       );
     }
 
+    if (action === "parse-quick-transaction") {
+      const {
+        text,
+        todayISO,
+        categories,
+        subcategories,
+        paymentMethods,
+        institutions,
+        serviceOrders,
+      } = payload || {};
+
+      if (!text || typeof text !== "string") {
+        return new Response(
+          JSON.stringify({ error: "Texto do lançamento é obrigatório." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const prompt = `Você é o assistente financeiro de Lançamento Rápido da BJL Móveis Planejados (marcenaria sob medida).
+Data de HOJE (Brasil): ${todayISO || new Date().toISOString().split("T")[0]}.
+
+Interprete a frase do usuário (mesmo com erros de digitação ou linguagem informal) e extraia um lançamento financeiro estruturado em JSON.
+
+LISTAS OFICIAIS DO SISTEMA (USE EXATAMENTE ESTES NOMES):
+- Formas de Pagamento (paymentMethod): ${JSON.stringify(paymentMethods || [])}
+- Instituições Financeiras (financialInstitution): ${JSON.stringify(institutions || [])}
+- Categorias Oficiais (category): ${JSON.stringify(categories || {})}
+- Subcategorias por Categoria (subcategory): ${JSON.stringify(subcategories || {})}
+${Array.isArray(serviceOrders) && serviceOrders.length > 0 ? `- Ordens de Serviço recentes: ${JSON.stringify(serviceOrders)}` : ""}
+
+REGRAS OBRIGATÓRIAS:
+1. Cartão Itaú -> paymentMethod: "Cartão Itaú", financialInstitution: "Banco Itaú" (salvo indicação contrária), status: "pending", paymentDate: null (sem data de efetivação), vencimento na próxima fatura dia 20.
+2. Cartão Nubank -> paymentMethod: "Cartão Nubank", financialInstitution: "Nubank" (salvo indicação contrária), status: "pending", paymentDate: null (sem data de efetivação), vencimento na próxima fatura dia 14.
+3. Pago no Pix / Pix -> paymentMethod: "Pix", status: "paid", paymentDate igual à competenceDate (data do lançamento), dueDate igual à competenceDate.
+4. Dinheiro -> paymentMethod: "Dinheiro", financialInstitution: "Dinheiro", status: "paid", paymentDate igual à competenceDate.
+5. description: limpa e profissional (ex: "Puxador - Rossi").
+6. contact: nome do fornecedor/loja ou cliente (ex: "Rossi").
+7. installments: número inteiro de parcelas (1 se à vista).
+
+Frase do usuário:
+"""${text}"""`;
+
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              temperature: 0.1,
+              responseSchema: {
+                type: "OBJECT",
+                properties: {
+                  type: { type: "STRING", enum: ["expense", "income"] },
+                  description: { type: "STRING" },
+                  amount: { type: "NUMBER" },
+                  category: { type: "STRING" },
+                  subcategory: { type: "STRING" },
+                  contact: { type: "STRING" },
+                  financialInstitution: { type: "STRING" },
+                  paymentMethod: { type: "STRING" },
+                  competenceDate: { type: "STRING" },
+                  dueDate: { type: "STRING" },
+                  paymentDate: { type: "STRING", nullable: true },
+                  status: { type: "STRING", enum: ["paid", "pending"] },
+                  installments: { type: "INTEGER" },
+                  orderService: { type: "STRING" },
+                },
+                required: [
+                  "type",
+                  "description",
+                  "amount",
+                  "category",
+                  "subcategory",
+                  "contact",
+                  "financialInstitution",
+                  "paymentMethod",
+                  "competenceDate",
+                  "dueDate",
+                  "status",
+                ],
+              },
+            },
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        return new Response(
+          JSON.stringify({ error: errorData?.error?.message || `Erro Gemini HTTP ${response.status}` }),
+          { status: response.status, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const result = await response.json();
+      const textContent = result?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+      const parsedResult = JSON.parse(textContent);
+
+      return new Response(
+        JSON.stringify({ data: parsedResult }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     return new Response(
       JSON.stringify({ error: `Ação inválida: ${action}` }),
       { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }

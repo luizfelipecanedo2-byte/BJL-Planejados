@@ -9,7 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Plus, TrendingUp, TrendingDown, DollarSign, Search, ChevronLeft, ChevronRight, Users, Calendar, AlertTriangle, Receipt, FileSearch, Package, Target, Printer, Clock, Sparkles, Upload } from "lucide-react";
+import { Plus, TrendingUp, TrendingDown, DollarSign, Search, ChevronLeft, ChevronRight, Users, Calendar, AlertTriangle, Receipt, FileSearch, Package, Target, Printer, Clock, Sparkles, Upload, Zap } from "lucide-react";
 import { useState, useMemo, useEffect, Fragment } from "react";
 import { useSearchParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
@@ -86,6 +86,18 @@ const Financeiro = () => {
       fetchServiceExpenses(),
       fetchSales()
     ]);
+  }, []);
+
+  // Recarrega transações imediatamente quando um lançamento rápido (IA) ou do Sócio IA for salvo
+  useEffect(() => {
+    const handleExternalTransactionCreated = () => {
+      financeMemoryCache.lastFetchedAt = 0;
+      fetchTransactions();
+    };
+    window.addEventListener("bjl-transaction-created", handleExternalTransactionCreated);
+    return () => {
+      window.removeEventListener("bjl-transaction-created", handleExternalTransactionCreated);
+    };
   }, []);
 
 
@@ -2091,6 +2103,14 @@ const Financeiro = () => {
           <>
             <Button
               variant="ghost"
+              className="h-11 px-5 rounded-2xl bg-gradient-to-r from-emerald-500/25 to-teal-500/15 border border-emerald-500/45 text-emerald-300 hover:bg-emerald-500 hover:text-black transition-all group w-full sm:w-auto shadow-[0_0_20px_rgba(16,185,129,0.2)]"
+              onClick={() => window.dispatchEvent(new CustomEvent("open-bjl-quick-launch"))}
+            >
+              <Zap className="mr-2 h-4 w-4 text-emerald-400 group-hover:text-black transition-colors fill-emerald-400/30" />
+              <span className="font-display font-black text-xs uppercase tracking-wider">Lançamento Rápido IA</span>
+            </Button>
+            <Button
+              variant="ghost"
               className="h-11 px-5 rounded-2xl bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 text-amber-300 hover:bg-amber-500 hover:text-black transition-all group w-full sm:w-auto shadow-[0_0_20px_rgba(245,158,11,0.15)]"
               onClick={() => {
                 window.dispatchEvent(
@@ -2402,6 +2422,14 @@ const Financeiro = () => {
                   >
                     <Upload size={14} className="mr-1.5 text-emerald-400" />
                     Importar XML (30/60/90)
+                  </Button>
+                  <Button
+                    onClick={() => window.dispatchEvent(new CustomEvent("open-bjl-quick-launch"))}
+                    variant="outline"
+                    className="rounded-xl px-3.5 font-black uppercase tracking-wider text-[10px] h-9 transition-all border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500 hover:text-black shadow-lg shadow-emerald-500/10"
+                  >
+                    <Zap size={14} className="mr-1.5" />
+                    Lançamento Rápido IA
                   </Button>
                   <Button onClick={handleNewTransaction} className="rounded-xl px-4 font-black uppercase tracking-wider text-[10px] h-9 shadow-lg shadow-primary/20"><Plus size={14} className="mr-1.5" /> Novo Fluxo</Button>
                 </div>

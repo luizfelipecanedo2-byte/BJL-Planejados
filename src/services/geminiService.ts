@@ -1,4 +1,16 @@
 import { supabase } from "@/lib/supabase";
+import {
+  ACTIVE_CATEGORIES,
+  FINANCIAL_INSTITUTIONS,
+  PAYMENT_METHODS,
+  SUBCATEGORIES,
+} from "@/types/finance";
+import {
+  applyQuickLaunchBusinessRules,
+  parseQuickTransactionLocal,
+  QuickLaunchParsedTransaction,
+  toLocalISODate,
+} from "@/lib/quickLaunchRules";
 
 export interface EstimatedItem {
   id: string;
@@ -727,7 +739,7 @@ export async function askBJLPartnerAI(
     };
   }
 
-  const todayISO = new Date().toISOString().split("T")[0];
+  const todayISO = toLocalISODate();
 
   const systemPrompt = `Você é o "Sócio IA da BJL Planejados" (rodando no motor Google Gemini 2.5 de última geração) — você atua como Sócio Estrategista, Diretor Financeiro (CFO) e Engenheiro Mestre de Marcenaria de Alto Padrão ao lado de Luiz Felipe Canedo, proprietário da BJL Móveis Planejados (CNPJ 60.528.620/0001-20).
 
@@ -737,6 +749,10 @@ DIRETRIZES DE INTELIGÊNCIA E EXECUÇÃO:
 3. Você tem ferramentas reais (Function Calling) conectadas ao banco de dados Supabase da BJL:
    - Se o sócio pedir para BUSCAR ou FILTRAR gastos de um fornecedor específico (ex: "Quanto pagamos para a CED?", "Quais compras fizemos de MDF?", "O que pagamos para fulano?"), chame a ferramenta \`buscar_lancamentos_financeiros\`.
    - Se o sócio pedir para LANÇAR / CADASTRAR uma despesa ou receita no financeiro (ex: "Lança uma despesa de R$ 250 de gasolina hoje no PIX Itaú"), chame a ferramenta \`criar_lancamento_financeiro\`.
+   - REGRAS OBRIGATÓRIAS DE LANÇAMENTO:
+     * Cartão Itaú: payment_method = "Cartão Itaú", financial_institution = "Banco Itaú", vence na próxima fatura dia 20, status = "pending", SEM data de efetivação (não pago).
+     * Cartão Nubank: payment_method = "Cartão Nubank", financial_institution = "Nubank", vence na próxima fatura dia 14, status = "pending", SEM data de efetivação (não pago).
+     * Pago no Pix: payment_method = "Pix", status = "paid", data de efetivação igual à data do lançamento.
 4. Use SEMPRE os números reais do Raio-X abaixo para embasar seus cálculos. Data de hoje: ${todayISO}.
 
 === RAIO-X EM TEMPO REAL DA BJL PLANEJADOS (${snapshot.generatedAt}) ===
@@ -903,19 +919,37 @@ ${JSON.stringify(snapshot.catalogHighlights)}
           executedAction = `Busca realizada: "${termo}" (${matched.length} itens encontrados)`;
         } else if (fnCall.name === "criar_lancamento_financeiro") {
           const args = fnCall.args || {};
+          const ruled = applyQuickLaunchBusinessRules(
+            {
+              description: args.description || "Lançamento via Sócio IA",
+              amount: Number(args.amount) || 0,
+              type: args.type === "income" ? "income" : "expense",
+              category: args.category,
+              subcategory: args.subcategory,
+              contact: args.contact || "",
+              financialInstitution: args.financial_institution,
+              paymentMethod: args.payment_method,
+              competenceDate: args.due_date || todayISO,
+              dueDate: args.due_date || todayISO,
+              status: args.status === "paid" ? "paid" : "pending",
+            },
+            lastUserMessage,
+            todayISO
+          );
+
           const newTx = {
-            description: args.description || "Lançamento via Sócio IA",
-            amount: Number(args.amount) || 0,
-            type: args.type || "expense",
-            category: args.category || (args.type === "income" ? "Receita de Vendas" : "Despesas Operacionais"),
-            subcategory: args.subcategory || "Geral",
-            contact: args.contact || "",
-            financial_institution: args.financial_institution || "Itaú",
-            payment_method: args.payment_method || "PIX",
-            competence_date: args.due_date || todayISO,
-            due_date: args.due_date || todayISO,
-            payment_date: args.status === "paid" ? (args.due_date || todayISO) : null,
-            status: args.status || "pending",
+            description: ruled.description,
+            amount: ruled.amount,
+            type: ruled.type,
+            category: ruled.category,
+            subcategory: ruled.subcategory,
+            contact: ruled.contact,
+            financial_institution: ruled.financialInstitution,
+            payment_method: ruled.paymentMethod,
+            competence_date: ruled.competenceDate,
+            due_date: ruled.dueDate,
+            payment_date: ruled.paymentDate,
+            status: ruled.status,
           };
 
           const { data: inserted, error: insErr } = await supabase
@@ -928,7 +962,8 @@ ${JSON.stringify(snapshot.catalogHighlights)}
             toolOutput = { success: false, error: insErr.message };
           } else {
             cachedSnapshot = null; // invalida cache para atualizar os saldos
-            toolOutput = { success: true, lancamento_criado: inserted };
+            window.dispatchEvent(new CustomEvent("bjl-transaction-created", { detail: { inserted: [inserted] } }));
+            toolOutput = { success: true, lancamento_criado: inserted, regra_aplicada: ruled.appliedRuleNote };
             executedAction = `Lançamento registrado: ${newTx.description} (${formatBRL(newTx.amount)})`;
           }
         }
@@ -1751,6 +1786,195 @@ Retorne EXATAMENTE um JSON com:
     return fallback;
   }
 }
+
+/**
+ * Interpreta uma frase em linguagem natural para Lançamento Financeiro Rápido via IA (Gemini 2.5 Flash).
+ * 1) Tenta via Edge Function segura `gemini-proxy` (action: "parse-quick-transaction").
+ * 2) Fallback: chamada direta à API Gemini usando chave configurada (localStorage / env / api_settings).
+ * 3) Fallback garantido: parser local inteligente em português (`parseQuickTransactionLocal`).
+ * Em TODOS os caminhos, aplica `applyQuickLaunchBusinessRules` para garantir 100% as regras de fatura Itaú (dia 20),
+ * Nubank (dia 14) sem data de efetivação, e Pix efetivado na mesma data do lançamento.
+ */
+export async function parseQuickTransactionWithAI(params: {
+  text: string;
+  customApiKey?: string;
+  serviceOrders?: Array<{ ticketNumber: string; client: string; action?: string }>;
+}): Promise<QuickLaunchParsedTransaction> {
+  const { text, customApiKey, serviceOrders = [] } = params;
+  const trimmed = text.trim();
+  const todayISO = toLocalISODate();
+
+  if (!trimmed) {
+    throw new Error("Digite o que você comprou ou pagou para a IA interpretar.");
+  }
+
+  const osContext = serviceOrders.slice(0, 40).map((os) => ({
+    ticket: os.ticketNumber,
+    client: os.client,
+    action: os.action || "",
+  }));
+
+  // 1. Tenta executar via Edge Function no servidor Supabase
+  try {
+    const { data: edgeRes, error: edgeErr } = await supabase.functions.invoke("gemini-proxy", {
+      body: {
+        action: "parse-quick-transaction",
+        payload: {
+          text: trimmed,
+          todayISO,
+          categories: ACTIVE_CATEGORIES,
+          subcategories: SUBCATEGORIES,
+          paymentMethods: PAYMENT_METHODS,
+          institutions: FINANCIAL_INSTITUTIONS,
+          serviceOrders: osContext,
+        },
+      },
+    });
+
+    if (!edgeErr && edgeRes?.data && typeof edgeRes.data === "object") {
+      return applyQuickLaunchBusinessRules(
+        {
+          ...(edgeRes.data as Partial<QuickLaunchParsedTransaction>),
+          source: "gemini-edge",
+        },
+        trimmed,
+        todayISO
+      );
+    }
+  } catch (fnErr) {
+    console.warn("Edge Function gemini-proxy indisponível para parse-quick-transaction:", fnErr);
+  }
+
+  // 2. Fallback: chave configurada localmente ou em api_settings
+  let activeKey = (
+    customApiKey ||
+    localStorage.getItem("bjl_gemini_api_key") ||
+    import.meta.env.VITE_GEMINI_API_KEY ||
+    ""
+  ).trim();
+
+  if (!activeKey) {
+    try {
+      const { data } = await supabase
+        .from("api_settings")
+        .select("key_value")
+        .eq("key_name", "gemini_api_key")
+        .maybeSingle();
+      if (data?.key_value) {
+        activeKey = data.key_value.trim();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (activeKey) {
+    const prompt = `Você é o assistente financeiro de Lançamento Rápido da BJL Móveis Planejados (marcenaria sob medida).
+Data de HOJE (fuso local Brasil): ${todayISO}.
+
+Interprete a frase do usuário (mesmo com erros de digitação, abreviações ou linguagem informal) e extraia um lançamento financeiro estruturado em JSON.
+
+LISTAS OFICIAIS DO SISTEMA (USE EXATAMENTE OS NOMES ABAIXO):
+- Formas de Pagamento (paymentMethod): ${JSON.stringify(PAYMENT_METHODS)}
+- Instituições Financeiras (financialInstitution): ${JSON.stringify(FINANCIAL_INSTITUTIONS)}
+- Categorias Oficiais (category): ${JSON.stringify(ACTIVE_CATEGORIES)}
+- Subcategorias por Categoria (subcategory): ${JSON.stringify(
+      Object.fromEntries(
+        [...ACTIVE_CATEGORIES.expense, ...ACTIVE_CATEGORIES.income].map((cat) => [
+          cat,
+          SUBCATEGORIES[cat] || [],
+        ])
+      )
+    )}
+${osContext.length > 0 ? `- Ordens de Serviço recentes (se o usuário citar OS ou cliente de obra, preencha orderService com o ticket): ${JSON.stringify(osContext)}` : ""}
+
+REGRAS DE NEGÓCIO OBRIGATÓRIAS:
+1. Se o usuário mencionar cartão de crédito do Itaú -> paymentMethod: "Cartão Itaú", financialInstitution: "Banco Itaú" (salvo se disser outra), status: "pending", paymentDate: null (sem data de efetivação, para ficar não pago). A fatura vence na próxima ocorrência do dia 20.
+2. Se o usuário mencionar cartão de crédito Nubank -> paymentMethod: "Cartão Nubank", financialInstitution: "Nubank" (salvo se disser outra), status: "pending", paymentDate: null (sem data de efetivação, para ficar não pago). A fatura vence na próxima ocorrência do dia 14.
+3. Se o usuário mencionar pago no Pix / Pix -> paymentMethod: "Pix", status: "paid", paymentDate: igual à data do lançamento (competenceDate), dueDate: igual à data do lançamento.
+4. Se o usuário mencionar dinheiro -> paymentMethod: "Dinheiro", financialInstitution: "Dinheiro", status: "paid", paymentDate: igual à competenceDate.
+5. Para "description", monte uma descrição limpa e organizada (ex: "Puxador - Rossi", "Compra de parafusos - Casa do Marceneiro").
+6. Para "contact", coloque o nome do fornecedor/loja (despesa) ou cliente (receita), ex: "Rossi".
+7. Se houver parcelamento explícito (ex: "em 3x"), informe installments (número inteiro), caso contrário 1.
+8. Escolha a categoria e subcategoria mais precisa da marcenaria (ex: puxadores -> "Custo com Materiais e Obras" / "Puxadores e Acessórios").
+
+Frase do usuário:
+"""${trimmed}"""`;
+
+    const modelsToTry = ["gemini-2.5-flash", "gemini-2.0-flash"];
+    for (const modelName of modelsToTry) {
+      try {
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${activeKey}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                responseMimeType: "application/json",
+                temperature: 0.1,
+                responseSchema: {
+                  type: "OBJECT",
+                  properties: {
+                    type: { type: "STRING", enum: ["expense", "income"] },
+                    description: { type: "STRING" },
+                    amount: { type: "NUMBER" },
+                    category: { type: "STRING" },
+                    subcategory: { type: "STRING" },
+                    contact: { type: "STRING" },
+                    financialInstitution: { type: "STRING" },
+                    paymentMethod: { type: "STRING" },
+                    competenceDate: { type: "STRING", description: "YYYY-MM-DD" },
+                    dueDate: { type: "STRING", description: "YYYY-MM-DD" },
+                    paymentDate: { type: "STRING", nullable: true, description: "YYYY-MM-DD ou null" },
+                    status: { type: "STRING", enum: ["paid", "pending"] },
+                    installments: { type: "INTEGER" },
+                    orderService: { type: "STRING" },
+                  },
+                  required: [
+                    "type",
+                    "description",
+                    "amount",
+                    "category",
+                    "subcategory",
+                    "contact",
+                    "financialInstitution",
+                    "paymentMethod",
+                    "competenceDate",
+                    "dueDate",
+                    "status",
+                  ],
+                },
+              },
+            }),
+          }
+        );
+
+        if (!response.ok) continue;
+        const result = await response.json();
+        const textContent = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!textContent) continue;
+
+        const parsed = JSON.parse(textContent);
+        return applyQuickLaunchBusinessRules(
+          {
+            ...parsed,
+            source: "gemini-direct",
+          },
+          trimmed,
+          todayISO
+        );
+      } catch (err) {
+        console.warn(`Falha ao interpretar lançamento rápido com ${modelName}:`, err);
+      }
+    }
+  }
+
+  // 3. Fallback local inteligente garantido (funciona mesmo offline ou sem chave)
+  return parseQuickTransactionLocal(trimmed, todayISO);
+}
+
 
 
 

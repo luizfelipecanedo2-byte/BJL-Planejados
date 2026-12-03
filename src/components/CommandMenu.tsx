@@ -114,6 +114,11 @@ export function CommandMenu() {
         </CommandEmpty>
 
         <CommandGroup heading="Ações Rápidas Executivas">
+          <CommandItem onSelect={() => runCommand(() => window.dispatchEvent(new CustomEvent("open-bjl-quick-launch")))}>
+            <Zap className="mr-2.5 h-4 w-4 text-emerald-400" />
+            <span className="text-luxury font-bold">Lançamento Rápido Financeiro (IA)</span>
+            <CommandShortcut className="text-[10px] font-mono text-emerald-400 font-bold">⌘⇧L</CommandShortcut>
+          </CommandItem>
           <CommandItem onSelect={() => runCommand(() => navigate("/admin"))}>
             <Zap className="mr-2.5 h-4 w-4 text-primary" />
             <span className="text-luxury font-bold">Nova Venda / Negociação</span>

@@ -60,6 +60,7 @@ import { Magnetic } from "./ui/Magnetic";
 import { playClickSound, playHoverSound, playTransitionSound } from "@/lib/audio";
 import { PWAInstallButton } from "./shared/PWAInstallButton";
 import { BJLPartnerChat } from "./ai/BJLPartnerChat";
+import { QuickLaunchAIDialog } from "./financeiro/QuickLaunchAIDialog";
 import {
     AnimatedCabinet3D,
     AnimatedTapeMeasure,
@@ -872,6 +873,13 @@ const MainLayout = () => {
                                 {role === 'admin' && (
                                     <>
                                         <DropdownMenuSeparator className="bg-white/10 my-1" />
+                                        <DropdownMenuItem
+                                            onClick={() => window.dispatchEvent(new CustomEvent('open-bjl-quick-launch'))}
+                                            className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-bold"
+                                        >
+                                            <Zap className="h-4 w-4 text-amber-400 fill-amber-400/30" />
+                                            <span>Lançamento Rápido IA (Compra/Pix)</span>
+                                        </DropdownMenuItem>
                                         <DropdownMenuItem onClick={() => navigate("/admin/financeiro?new=true")} className="flex items-center gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-purple-500/15 hover:text-purple-400 text-xs font-semibold">
                                             <DollarSign className="h-4 w-4 text-purple-400" />
                                             <span>Novo Lançamento Financeiro</span>
@@ -1405,6 +1413,9 @@ const MainLayout = () => {
             {/* Sócio IA Drawer Global (Exclusivo Admin) */}
             {role === 'admin' && <BJLPartnerChat />}
 
+            {/* Lançamento Rápido Financeiro com IA Global (Exclusivo Admin) */}
+            {role === 'admin' && <QuickLaunchAIDialog globalMode />}
+
             {/* Botões Flutuantes de Rolagem Rápida (Subir / Descer) quando em Modo Horizontal no Tablet */}
             {isHorizontalForced && (
                 <div className="fixed right-4 bottom-20 z-50 flex flex-col gap-2">
@@ -1442,17 +1453,29 @@ const MainLayout = () => {
             {/* High-Tech Floating Quick Actions Dock */}
             <div className="fixed bottom-6 right-6 z-40 hidden sm:flex items-center gap-2 p-1.5 glass-panel-pro rounded-2xl shadow-2xl border border-white/10">
                 {role === 'admin' && (
-                    <button
-                        onClick={() => {
-                            window.dispatchEvent(new CustomEvent('open-bjl-partner-ai'));
-                        }}
-                        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-black uppercase tracking-wider text-[11px] shadow-[0_0_20px_rgba(245,158,11,0.35)] transition-all hover:scale-105"
-                        title="Abrir Sócio IA (Ctrl+J)"
-                    >
-                        <Sparkles className="h-3.5 w-3.5 fill-black" />
-                        <span>Sócio IA</span>
-                        <span className="text-[9px] font-mono opacity-75 ml-0.5">⌘J</span>
-                    </button>
+                    <>
+                        <button
+                            onClick={() => {
+                                window.dispatchEvent(new CustomEvent('open-bjl-quick-launch'));
+                            }}
+                            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black font-black uppercase tracking-wider text-[11px] shadow-[0_0_20px_rgba(16,185,129,0.35)] transition-all hover:scale-105"
+                            title="Lançamento Rápido IA (Ctrl+Shift+L)"
+                        >
+                            <Zap className="h-3.5 w-3.5 fill-black" />
+                            <span>Lançar Rápido</span>
+                        </button>
+                        <button
+                            onClick={() => {
+                                window.dispatchEvent(new CustomEvent('open-bjl-partner-ai'));
+                            }}
+                            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-black uppercase tracking-wider text-[11px] shadow-[0_0_20px_rgba(245,158,11,0.35)] transition-all hover:scale-105"
+                            title="Abrir Sócio IA (Ctrl+J)"
+                        >
+                            <Sparkles className="h-3.5 w-3.5 fill-black" />
+                            <span>Sócio IA</span>
+                            <span className="text-[9px] font-mono opacity-75 ml-0.5">⌘J</span>
+                        </button>
+                    </>
                 )}
                 <Link
                     to="/admin/medicao"
