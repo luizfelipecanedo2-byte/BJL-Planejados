@@ -47,6 +47,12 @@ export const CARD_INVOICE_RULES: Record<string, CardInvoiceRule> = {
     defaultInstitution: "Nubank",
     label: "Fatura Cartão Nubank (dia 14)",
   },
+  "Cartão Mercado Pago": {
+    paymentMethod: "Cartão Mercado Pago",
+    dueDay: 4,
+    defaultInstitution: "Mercado Pago",
+    label: "Fatura Cartão Mercado Pago (dia 4)",
+  },
 };
 
 /**
@@ -145,6 +151,14 @@ export function normalizePaymentMethod(rawMethod?: string | null, rawText = ""):
     if (combined.includes("nubank") || combined.includes("roxinho") || combined.includes("nu bank")) {
       return "Cartão Nubank";
     }
+    if (
+      combined.includes("mercado pago") ||
+      combined.includes("mercadopago") ||
+      /\bcart[aã]o\s+(?:de\s+cr[eé]dito\s+)?(?:do\s+)?mp\b/.test(combined) ||
+      /\bmp\b/.test(m)
+    ) {
+      return "Cartão Mercado Pago";
+    }
     if (combined.includes("itau")) {
       return "Cartão Itaú";
     }
@@ -153,9 +167,6 @@ export function normalizePaymentMethod(rawMethod?: string | null, rawText = ""):
     }
     if (combined.includes("inter")) {
       return "Cartão Inter";
-    }
-    if (combined.includes("mercado pago") || combined.includes("mercadopago")) {
-      return "Cartão Mercado Pago";
     }
     if (combined.includes("recarga")) {
       return "Cartão Recarga Pay";
@@ -288,7 +299,7 @@ export function inferCategoryAndSubcategory(
   if (/seccionadora|coladeira|compressor|tupia|furadeira|maquina/.test(hay)) {
     return { category: "Despesas com Maquinário e Veículos", subcategory: "Manutenção de Máquinas (Seccionadora, Coladeira etc.)" };
   }
-  if (/almoco|lanche|marmita|refeicao|cafe|agua mineral|padaria|restaurante|mercado|supermercado|churrasco|comida/.test(hay)) {
+  if (almocoOrSupermarketMatch(hay)) {
     return { category: "Despesas com Pessoal", subcategory: "Alimentação e Refeição" };
   }
   if (/salario|vale|adiantamento|folha|diaria/.test(hay)) {
@@ -330,14 +341,21 @@ export function inferCategoryAndSubcategory(
   };
 }
 
+function almocoOrSupermarketMatch(hay: string): boolean {
+  return /almoco|lanche|marmita|refeicao|cafe|agua mineral|padaria|restaurante|\bmercado(?!\s*(?:pago|livre))\b|supermercado|churrasco|comida/.test(
+    hay
+  );
+}
+
 /**
  * Aplica deterministicamente TODAS as regras de negócio de Lançamento Rápido da BJL:
  * 1. Cartão Itaú -> próxima fatura dia 20, sem data de efetivação (paymentDate = null), status = pending.
  * 2. Cartão Nubank -> próxima fatura dia 14, sem data de efetivação (paymentDate = null), status = pending.
- * 3. Outros cartões de crédito -> sem data de efetivação (paymentDate = null), status = pending.
- * 4. Pix -> se pago no pix (ou pix sem menção explícita a "a pagar/pendente"), data de efetivação = data do lançamento, status = paid.
- * 5. Dinheiro -> data de efetivação = data do lançamento, status = paid.
- * 6. Boleto -> pending e paymentDate = null, a menos que usuário diga explicitamente "pago/já paguei".
+ * 3. Cartão Mercado Pago -> próxima fatura dia 4, sem data de efetivação (paymentDate = null), status = pending.
+ * 4. Outros cartões de crédito -> sem data de efetivação (paymentDate = null), status = pending.
+ * 5. Pix -> se pago no pix (ou pix sem menção explícita a "a pagar/pendente"), data de efetivação = data do lançamento, status = paid.
+ * 6. Dinheiro -> data de efetivação = data do lançamento, status = paid.
+ * 7. Boleto -> pending e paymentDate = null, a menos que usuário diga explicitamente "pago/já paguei".
  */
 export function applyQuickLaunchBusinessRules(
   draft: Partial<QuickLaunchParsedTransaction>,
@@ -376,7 +394,7 @@ export function applyQuickLaunchBusinessRules(
     /proxima fatura do mes que vem|fatura do mes que vem|mes que vem|proximo mes/.test(normText);
 
   if (cardRule) {
-    // Regra obrigatória: Cartão Itaú (dia 20) e Cartão Nubank (dia 14) -> próxima fatura, sem data de efetivação, não pago
+    // Regra obrigatória: Cartão Itaú (dia 20), Cartão Nubank (dia 14) e Cartão Mercado Pago (dia 4) -> próxima fatura, sem data de efetivação, não pago
     let computedDue = calculateNextCardDueDate(competenceDate, cardRule.dueDay);
     if (userSaidNextMonthInvoice) {
       const [cY, cM] = competenceDate.split("-").map(Number);
@@ -626,21 +644,29 @@ export function parseQuickTransactionLocal(
   let contact = "";
   const firstClause = text.split(/[,.;\n]/)[0] || text;
   const vendorPatterns = [
-    /(?:fornecedor|loja|mercado|posto|cliente)\s*[:\-]?\s*([A-Za-zÀ-ÿ0-9&\-\s]{2,35}?)(?=\s*(?:,|;|foi|deu|por|no\s+cart|na\s+data|pago|pix|dinheiro|r\$|\d+\s*reais|$))/i,
-    /\b(?:no|na|do|da|em)\s+(?:loja\s+|mercado\s+|posto\s+|casa\s+)?([A-ZÀ-Ý][A-Za-zÀ-ÿ0-9&\-]*(?:\s+(?:de|da|do|dos|das|[A-ZÀ-Ý][A-Za-zÀ-ÿ0-9&\-]*)){0,3})/u,
+    /(?:fornecedor|loja|mercado(?!\s*(?:pago|livre))|posto|cliente)\s*[:\-]?\s*([A-Za-zÀ-ÿ0-9&\-\s]{2,35}?)(?=\s*(?:,|;|foi|deu|por|no\s+cart|na\s+data|pago|pix|dinheiro|r\$|\d+\s*reais|$))/i,
+    /\b(?:no|na|do|da|em)\s+(?:loja\s+|mercado(?!\s*(?:pago|livre))\s+|posto\s+|casa\s+)?([A-ZÀ-Ý][A-Za-zÀ-ÿ0-9&\-]*(?:\s+(?:de|da|do|dos|das|[A-ZÀ-Ý][A-Za-zÀ-ÿ0-9&\-]*)){0,3})/u,
     /\b(?:no|na)\s+([A-Za-zÀ-ÿ0-9&\-]{2,25}(?:\s+[A-Za-zÀ-ÿ0-9&\-]{2,20})?)(?=\s*(?:,|;|foi|deu|valor|r\$|\d|$))/i,
   ];
   const forbiddenVendorWords = new Set([
     "cartao", "carao", "credito", "debito", "pix", "dinheiro", "boleto",
-    "itau", "nubank", "data", "hoje", "ontem", "fatura", "instituicao", "banco",
+    "itau", "nubank", "mercadopago", "pago", "mp", "data", "hoje", "ontem", "fatura", "instituicao", "banco",
   ]);
-  for (const pattern of vendorPatterns) {
-    const match = firstClause.match(pattern) || text.match(pattern);
-    if (match?.[1]) {
-      const candidate = match[1].trim().replace(/\s+$/, "");
-      const candidateNorm = normalizeStr(candidate);
-      if (candidate.length >= 2 && !forbiddenVendorWords.has(candidateNorm.split(" ")[0])) {
-        contact = capitalizeFirst(candidate);
+  const isValidVendorCandidate = (rawCandidate: string) => {
+    const candidate = rawCandidate.trim().replace(/\s+$/, "");
+    const candidateNorm = normalizeStr(candidate);
+    if (candidate.length < 2) return false;
+    if (candidateNorm.startsWith("mercado pago") || candidateNorm.startsWith("cartao ")) return false;
+    if (forbiddenVendorWords.has(candidateNorm) || forbiddenVendorWords.has(candidateNorm.split(" ")[0])) return false;
+    return true;
+  };
+  // Prioriza encontrar o fornecedor na primeira oração antes de buscar no restante da frase
+  for (const sourceText of [firstClause, text]) {
+    if (contact) break;
+    for (const pattern of vendorPatterns) {
+      const match = sourceText.match(pattern);
+      if (match?.[1] && isValidVendorCandidate(match[1])) {
+        contact = capitalizeFirst(match[1].trim().replace(/\s+$/, ""));
         break;
       }
     }
@@ -698,11 +724,15 @@ export function parseQuickTransactionLocal(
 export function detectQuickLaunchChecklist(rawText: string) {
   const norm = normalizeStr(rawText);
   const hasItem = norm.replace(/\d+/g, "").trim().length >= 5;
-  const hasVendor =
-    /\b(no|na|fornecedor|loja|mercado|posto|cliente)\s+[a-z]{2,}/.test(norm) &&
-    !/\b(no|na)\s+(cartao|carao|pix|dinheiro|boleto|data)\b/.test(
-      (norm.match(/\b(?:no|na)\s+[a-z]+/) || [""])[0]
+  const vendorMatches = Array.from(
+    norm.matchAll(/\b(?:no|na|fornecedor|loja|mercado(?!\s*pago)|posto|cliente)\s+([a-z0-9]{2,}(?:\s+[a-z0-9]{2,})?)/g)
+  );
+  const hasVendor = vendorMatches.some((m) => {
+    const target = (m[1] || "").trim();
+    return !/^(cartao|carao|credito|debito|pix|dinheiro|boleto|data|itau|nubank|mercadopago|mercado\s+pago|mp|fatura|instituicao|banco)\b/.test(
+      target
     );
+  });
   const hasAmount =
     /(r\$\s*\d|\d+\s*(reais|real)|(?:foi|deu|valor|custou|por|paguei|gastei|recebi)\s*\d|\d+[.,]\d{2})/.test(norm);
   const hasPaymentMethod =

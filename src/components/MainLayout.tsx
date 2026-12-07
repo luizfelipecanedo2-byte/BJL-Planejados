@@ -1230,7 +1230,7 @@ const MainLayout = () => {
                                         <div className="min-w-0 flex-1">
                                             <span className="text-sm font-black text-white block">Lançamento Rápido com IA</span>
                                             <span className="text-[11px] text-emerald-200/80 block truncate">
-                                                Cartão Itaú (dia 20), Nubank (dia 14) ou Pix
+                                                Itaú (dia 20), Nubank (dia 14), Mercado Pago (dia 4) ou Pix
                                             </span>
                                         </div>
                                         <ChevronRight className="h-4 w-4 text-emerald-400 shrink-0" />

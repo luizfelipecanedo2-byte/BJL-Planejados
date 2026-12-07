@@ -752,6 +752,7 @@ DIRETRIZES DE INTELIGÊNCIA E EXECUÇÃO:
    - REGRAS OBRIGATÓRIAS DE LANÇAMENTO:
      * Cartão Itaú: payment_method = "Cartão Itaú", financial_institution = "Banco Itaú", vence na próxima fatura dia 20, status = "pending", SEM data de efetivação (não pago).
      * Cartão Nubank: payment_method = "Cartão Nubank", financial_institution = "Nubank", vence na próxima fatura dia 14, status = "pending", SEM data de efetivação (não pago).
+     * Cartão Mercado Pago: payment_method = "Cartão Mercado Pago", financial_institution = "Mercado Pago", vence na próxima fatura dia 4, status = "pending", SEM data de efetivação (não pago).
      * Pago no Pix: payment_method = "Pix", status = "paid", data de efetivação igual à data do lançamento.
 4. Use SEMPRE os números reais do Raio-X abaixo para embasar seus cálculos. Data de hoje: ${todayISO}.
 
@@ -833,8 +834,8 @@ ${JSON.stringify(snapshot.catalogHighlights)}
               category: { type: "STRING", description: "Categoria (ex: Custos Variáveis, Despesas Operacionais, Receita de Vendas)" },
               subcategory: { type: "STRING", description: "Subcategoria (ex: Matéria-Prima (MDF/Insumos), Combustível / Pedágio, Ferragens)" },
               contact: { type: "STRING", description: "Nome do Cliente ou Fornecedor" },
-              financial_institution: { type: "STRING", description: "Banco/Conta (Itaú, Nubank, Dinheiro, RecargaPay)" },
-              payment_method: { type: "STRING", description: "Forma de pagamento (PIX, Boleto, Cartão de Crédito, Dinheiro)" },
+              financial_institution: { type: "STRING", description: "Banco/Conta (Banco Itaú, Nubank, Mercado Pago, Dinheiro, Recarga Pay)" },
+              payment_method: { type: "STRING", description: "Forma de pagamento (Pix, Boleto, Cartão Itaú, Cartão Nubank, Cartão Mercado Pago, Dinheiro)" },
               due_date: { type: "STRING", description: "Data de vencimento no formato YYYY-MM-DD" },
               status: { type: "STRING", enum: ["paid", "pending"], description: "paid se já foi pago, pending se está a pagar" },
             },
@@ -1793,7 +1794,7 @@ Retorne EXATAMENTE um JSON com:
  * 2) Fallback: chamada direta à API Gemini usando chave configurada (localStorage / env / api_settings).
  * 3) Fallback garantido: parser local inteligente em português (`parseQuickTransactionLocal`).
  * Em TODOS os caminhos, aplica `applyQuickLaunchBusinessRules` para garantir 100% as regras de fatura Itaú (dia 20),
- * Nubank (dia 14) sem data de efetivação, e Pix efetivado na mesma data do lançamento.
+ * Nubank (dia 14) e Mercado Pago (dia 4) sem data de efetivação, e Pix efetivado na mesma data do lançamento.
  */
 export async function parseQuickTransactionWithAI(params: {
   text: string;
@@ -1891,12 +1892,13 @@ ${osContext.length > 0 ? `- Ordens de Serviço recentes (se o usuário citar OS 
 REGRAS DE NEGÓCIO OBRIGATÓRIAS:
 1. Se o usuário mencionar cartão de crédito do Itaú -> paymentMethod: "Cartão Itaú", financialInstitution: "Banco Itaú" (salvo se disser outra), status: "pending", paymentDate: null (sem data de efetivação, para ficar não pago). A fatura vence na próxima ocorrência do dia 20.
 2. Se o usuário mencionar cartão de crédito Nubank -> paymentMethod: "Cartão Nubank", financialInstitution: "Nubank" (salvo se disser outra), status: "pending", paymentDate: null (sem data de efetivação, para ficar não pago). A fatura vence na próxima ocorrência do dia 14.
-3. Se o usuário mencionar pago no Pix / Pix -> paymentMethod: "Pix", status: "paid", paymentDate: igual à data do lançamento (competenceDate), dueDate: igual à data do lançamento.
-4. Se o usuário mencionar dinheiro -> paymentMethod: "Dinheiro", financialInstitution: "Dinheiro", status: "paid", paymentDate: igual à competenceDate.
-5. Para "description", monte uma descrição limpa e organizada (ex: "Puxador - Rossi", "Compra de parafusos - Casa do Marceneiro").
-6. Para "contact", coloque o nome do fornecedor/loja (despesa) ou cliente (receita), ex: "Rossi".
-7. Se houver parcelamento explícito (ex: "em 3x"), informe installments (número inteiro), caso contrário 1.
-8. Escolha a categoria e subcategoria mais precisa da marcenaria (ex: puxadores -> "Custo com Materiais e Obras" / "Puxadores e Acessórios").
+3. Se o usuário mencionar cartão de crédito Mercado Pago -> paymentMethod: "Cartão Mercado Pago", financialInstitution: "Mercado Pago" (salvo se disser outra), status: "pending", paymentDate: null (sem data de efetivação, para ficar não pago). A fatura vence na próxima ocorrência do dia 4.
+4. Se o usuário mencionar pago no Pix / Pix -> paymentMethod: "Pix", status: "paid", paymentDate: igual à data do lançamento (competenceDate), dueDate: igual à data do lançamento.
+5. Se o usuário mencionar dinheiro -> paymentMethod: "Dinheiro", financialInstitution: "Dinheiro", status: "paid", paymentDate: igual à competenceDate.
+6. Para "description", monte uma descrição limpa e organizada (ex: "Puxador - Rossi", "Compra de parafusos - Casa do Marceneiro").
+7. Para "contact", coloque o nome do fornecedor/loja (despesa) ou cliente (receita), ex: "Rossi".
+8. Se houver parcelamento explícito (ex: "em 3x"), informe installments (número inteiro), caso contrário 1.
+9. Escolha a categoria e subcategoria mais precisa da marcenaria (ex: puxadores -> "Custo com Materiais e Obras" / "Puxadores e Acessórios").
 
 Frase do usuário:
 """${trimmed}"""`;

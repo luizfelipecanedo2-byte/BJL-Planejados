@@ -98,6 +98,12 @@ const EXAMPLE_TEMPLATES = [
     text: "Comprei parafusos e corrediças na Casa do Marceneiro, deu 85,50, no cartão Nubank, Instituição Nubank, hoje",
   },
   {
+    id: "mercadopago",
+    tag: "Cartão Mercado Pago (Dia 4)",
+    badgeClass: "bg-sky-500/15 text-sky-300 border-sky-500/30",
+    text: "Comprei chapas de MDF e ferragens na Leo Madeiras, foi 450 reais, no cartão Mercado Pago, Instituição Mercado Pago, hoje",
+  },
+  {
     id: "pix",
     tag: "Pago no Pix (Efetivado)",
     badgeClass: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
@@ -106,7 +112,7 @@ const EXAMPLE_TEMPLATES = [
 ];
 
 const SKELETON_TEMPLATE =
-  "Comprei [O QUE COMPROU] no [FORNECEDOR], foi [VALOR] reais, no [CARTÃO ITAÚ / CARTÃO NUBANK / PAGO NO PIX], Instituição [ITAÚ / NUBANK], hoje";
+  "Comprei [O QUE COMPROU] no [FORNECEDOR], foi [VALOR] reais, no [CARTÃO ITAÚ / CARTÃO NUBANK / CARTÃO MERCADO PAGO / PAGO NO PIX], Instituição [ITAÚ / NUBANK / MERCADO PAGO], hoje";
 
 const formatBRL = (val: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(val || 0);
@@ -240,14 +246,14 @@ export const QuickLaunchAIDialog: React.FC<QuickLaunchAIDialogProps> = ({
       {
         step: 4,
         title: "Forma de pagamento",
-        hint: "Ex: cartão de crédito Itaú, cartão Nubank, pago no Pix",
+        hint: "Ex: cartão Itaú, cartão Nubank, cartão Mercado Pago, Pix",
         done: checklist.hasPaymentMethod,
         optional: false,
       },
       {
         step: 5,
         title: "Instituição / Banco",
-        hint: "Ex: Instituição Itaú, Nubank, Dinheiro",
+        hint: "Ex: Instituição Itaú, Nubank, Mercado Pago, Dinheiro",
         done: checklist.hasInstitution,
         optional: false,
       },
@@ -752,6 +758,8 @@ export const QuickLaunchAIDialog: React.FC<QuickLaunchAIDialogProps> = ({
                           ? "bg-orange-500/15 text-orange-300 border-orange-500/35"
                           : draft.paymentMethod === "Cartão Nubank"
                           ? "bg-purple-500/15 text-purple-300 border-purple-500/35"
+                          : draft.paymentMethod === "Cartão Mercado Pago"
+                          ? "bg-sky-500/15 text-sky-300 border-sky-500/35"
                           : draft.status === "paid"
                           ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
                           : "bg-amber-500/15 text-amber-300 border-amber-500/35"
@@ -1264,6 +1272,14 @@ export const QuickLaunchAIDialog: React.FC<QuickLaunchAIDialogProps> = ({
                   <span>
                     <strong className="text-purple-300">Cartão Nubank:</strong> lança na próxima
                     fatura <strong className="text-white">dia 14</strong>, sem data de efetivação
+                    (<span className="text-amber-300">Não pago</span>).
+                  </span>
+                </div>
+                <div className="flex items-start gap-2 text-slate-200">
+                  <span className="h-2 w-2 rounded-full bg-sky-400 mt-1.5 shrink-0" />
+                  <span>
+                    <strong className="text-sky-300">Cartão Mercado Pago:</strong> lança na próxima
+                    fatura <strong className="text-white">dia 4</strong>, sem data de efetivação
                     (<span className="text-amber-300">Não pago</span>).
                   </span>
                 </div>

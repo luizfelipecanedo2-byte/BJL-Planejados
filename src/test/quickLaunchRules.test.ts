@@ -21,6 +21,11 @@ describe("Regras de Lançamento Rápido com IA", () => {
     expect(calculateNextCardDueDate("2026-12-03", 14)).toBe("2026-12-14");
     expect(calculateNextCardDueDate("2026-12-14", 14)).toBe("2027-01-14");
     expect(calculateNextCardDueDate("2026-12-18", 14)).toBe("2027-01-14");
+
+    // Mercado Pago dia 4
+    expect(calculateNextCardDueDate("2026-12-02", 4)).toBe("2026-12-04");
+    expect(calculateNextCardDueDate("2026-12-04", 4)).toBe("2027-01-04");
+    expect(calculateNextCardDueDate("2026-12-07", 4)).toBe("2027-01-04");
   });
 
   it("interpreta a frase exata do usuário (Cartão Itaú dia 20, não pago, sem efetivação)", () => {
@@ -55,6 +60,41 @@ describe("Regras de Lançamento Rápido com IA", () => {
     expect(res.competenceDate).toBe("2026-12-16");
     expect(res.dueDate).toBe("2027-01-14");
     expect(res.paymentDate).toBeNull();
+    expect(res.status).toBe("pending");
+  });
+
+  it("interpreta compra de material no Cartão Mercado Pago (próxima fatura dia 4, sem data de efetivação, não pago)", () => {
+    const frase =
+      "Comprei chapas de MDF e ferragens na Leo Madeiras, foi 450 reais, no cartão Mercado Pago, Instituição Mercado Pago, hoje";
+
+    const resAfterDay4 = parseQuickTransactionLocal(frase, "2026-12-07");
+    expect(resAfterDay4.type).toBe("expense");
+    expect(resAfterDay4.amount).toBe(450);
+    expect(resAfterDay4.contact).toBe("Leo Madeiras");
+    expect(resAfterDay4.category).toBe("Custo com Materiais e Obras");
+    expect(resAfterDay4.paymentMethod).toBe("Cartão Mercado Pago");
+    expect(resAfterDay4.financialInstitution).toBe("Mercado Pago");
+    expect(resAfterDay4.competenceDate).toBe("2026-12-07");
+    expect(resAfterDay4.dueDate).toBe("2027-01-04");
+    expect(resAfterDay4.paymentDate).toBeNull();
+    expect(resAfterDay4.status).toBe("pending");
+
+    const resBeforeDay4 = parseQuickTransactionLocal(frase, "2026-12-02");
+    expect(resBeforeDay4.dueDate).toBe("2026-12-04");
+    expect(resBeforeDay4.paymentDate).toBeNull();
+    expect(resBeforeDay4.status).toBe("pending");
+  });
+
+  it("não confunde Mercado Pago ou Mercado Livre com supermercado (Alimentação) nem captura 'Pago' como fornecedor", () => {
+    const frase =
+      "Comprei dobradiças no Mercado Livre, deu 120 reais, no cartão Mercado Pago, hoje";
+    const res = parseQuickTransactionLocal(frase, "2026-12-07");
+
+    expect(res.contact).toBe("Mercado Livre");
+    expect(res.category).toBe("Custo com Materiais e Obras");
+    expect(res.paymentMethod).toBe("Cartão Mercado Pago");
+    expect(res.financialInstitution).toBe("Mercado Pago");
+    expect(res.dueDate).toBe("2027-01-04");
     expect(res.status).toBe("pending");
   });
 
@@ -111,7 +151,13 @@ describe("Regras de Lançamento Rápido com IA", () => {
     expect(toNubank.status).toBe("pending");
     expect(toNubank.financialInstitution).toBe("Nubank");
 
-    const backToPix = recalculateForPaymentMethodChange(toNubank, "Pix");
+    const toMercadoPago = recalculateForPaymentMethodChange(initial, "Cartão Mercado Pago");
+    expect(toMercadoPago.dueDate).toBe("2026-12-04");
+    expect(toMercadoPago.paymentDate).toBeNull();
+    expect(toMercadoPago.status).toBe("pending");
+    expect(toMercadoPago.financialInstitution).toBe("Mercado Pago");
+
+    const backToPix = recalculateForPaymentMethodChange(toMercadoPago, "Pix");
     expect(backToPix.dueDate).toBe("2026-12-03");
     expect(backToPix.paymentDate).toBe("2026-12-03");
     expect(backToPix.status).toBe("paid");

@@ -412,11 +412,12 @@ ${Array.isArray(serviceOrders) && serviceOrders.length > 0 ? `- Ordens de Servi�
 REGRAS OBRIGATÓRIAS:
 1. Cartão Itaú -> paymentMethod: "Cartão Itaú", financialInstitution: "Banco Itaú" (salvo indicação contrária), status: "pending", paymentDate: null (sem data de efetivação), vencimento na próxima fatura dia 20.
 2. Cartão Nubank -> paymentMethod: "Cartão Nubank", financialInstitution: "Nubank" (salvo indicação contrária), status: "pending", paymentDate: null (sem data de efetivação), vencimento na próxima fatura dia 14.
-3. Pago no Pix / Pix -> paymentMethod: "Pix", status: "paid", paymentDate igual à competenceDate (data do lançamento), dueDate igual à competenceDate.
-4. Dinheiro -> paymentMethod: "Dinheiro", financialInstitution: "Dinheiro", status: "paid", paymentDate igual à competenceDate.
-5. description: limpa e profissional (ex: "Puxador - Rossi").
-6. contact: nome do fornecedor/loja ou cliente (ex: "Rossi").
-7. installments: número inteiro de parcelas (1 se à vista).
+3. Cartão Mercado Pago -> paymentMethod: "Cartão Mercado Pago", financialInstitution: "Mercado Pago" (salvo indicação contrária), status: "pending", paymentDate: null (sem data de efetivação), vencimento na próxima fatura dia 4.
+4. Pago no Pix / Pix -> paymentMethod: "Pix", status: "paid", paymentDate igual à competenceDate (data do lançamento), dueDate igual à competenceDate.
+5. Dinheiro -> paymentMethod: "Dinheiro", financialInstitution: "Dinheiro", status: "paid", paymentDate igual à competenceDate.
+6. description: limpa e profissional (ex: "Puxador - Rossi").
+7. contact: nome do fornecedor/loja ou cliente (ex: "Rossi").
+8. installments: número inteiro de parcelas (1 se à vista).
 
 Frase do usuário:
 """${text}"""`;

@@ -97,6 +97,14 @@ const TransactionTable = ({
                 </span>
             );
         }
+        if (lower.includes("mercado pago") || lower.includes("mercadopago")) {
+            return (
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+                    Mercado Pago
+                </span>
+            );
+        }
         if (lower.includes("dinheiro") || lower.includes("caixa")) {
             return (
                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">
