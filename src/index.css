@@ -974,3 +974,9 @@ html.bjl-rot-ccw #root {
   max-height: var(--bjl-rot-h, 100vw) !important;
   overflow: hidden !important;
 }
+
+html.bjl-rot-cw [data-dialog-modal="true"],
+html.bjl-rot-ccw [data-dialog-modal="true"] {
+  max-width: calc(var(--bjl-rot-w, 100vh) - 1.5rem) !important;
+  max-height: calc(var(--bjl-rot-h, 100vw) - 1.5rem) !important;
+}

@@ -928,7 +928,7 @@ export const InboundInvoiceDialog: React.FC<InboundInvoiceDialogProps> = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto bg-[#0c0c10] border border-white/15 shadow-2xl rounded-3xl text-foreground p-6">
+            <DialogContent className="w-[95%] max-w-5xl max-h-[94%] overflow-y-auto overflow-x-hidden bg-[#0c0c10] border border-white/15 shadow-2xl rounded-3xl text-foreground p-4 sm:p-6 lg:p-8">
                 <DialogHeader>
                     <div className="flex flex-wrap items-center gap-2 mb-1">
                         <span className="tech-hud-pill text-amber-400 border-amber-500/30 bg-amber-500/10">

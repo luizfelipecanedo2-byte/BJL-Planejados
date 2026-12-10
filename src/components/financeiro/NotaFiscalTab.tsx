@@ -4585,8 +4585,8 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
             >
                 <DialogContent
                     className={cn(
-                        "max-h-[92vh] overflow-y-auto bg-[#0c0c10] border border-white/15 shadow-2xl rounded-3xl text-foreground transition-all",
-                        emitStep === "preview" ? "max-w-4xl" : "max-w-3xl"
+                        "w-[95%] max-h-[94%] overflow-y-auto overflow-x-hidden bg-[#0c0c10] border border-white/15 shadow-2xl rounded-3xl text-foreground transition-all",
+                        emitStep === "preview" ? "max-w-5xl" : "max-w-4xl"
                     )}
                 >
                     <DialogHeader>
@@ -5821,8 +5821,8 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
 
             {/* MODAL 2: IMPORTADOR DE XML SEFAZ + ALOCAÇÃO DE CLIENTE POR ITEM + BOLETOS 30/60/90 & CARTÃO */}
             <Dialog open={isXmlDialogOpen} onOpenChange={setIsXmlDialogOpen}>
-                <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto bg-[#0c0c10] border border-white/15 shadow-2xl rounded-3xl text-foreground">
-                    <DialogHeader>
+                <DialogContent className="w-[96%] sm:w-[95%] max-w-6xl xl:max-w-7xl max-h-[94%] p-4 sm:p-6 lg:p-8 overflow-y-auto overflow-x-hidden bg-[#0c0c10] border border-white/15 shadow-2xl rounded-3xl text-foreground">
+                    <DialogHeader className="pr-10">
                         <div className="flex flex-wrap items-center gap-2 mb-1">
                             <span className="tech-hud-pill text-amber-400 border-amber-500/30 bg-amber-500/10">
                                 <FileCode2 className="h-3.5 w-3.5" />
@@ -5834,24 +5834,24 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                 </span>
                             )}
                         </div>
-                        <DialogTitle className="text-xl font-display font-black">
+                        <DialogTitle className="text-xl sm:text-2xl font-display font-black leading-snug break-words">
                             NF-e #{parsedXml?.invoiceNumber} — Alocar Clientes por Item e Lançar Boletos / Cartão
                         </DialogTitle>
-                        <DialogDescription className="text-xs text-muted-foreground">
+                        <DialogDescription className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
                             Vincule de qual cliente é cada item da nota e confira os boletos/parcelas (ex: 30 / 60 / 90 dias da emissão) para lançar tudo pronto no Financeiro e nos Gastos por Serviço.
                         </DialogDescription>
                     </DialogHeader>
 
                     {parsedXml && (
-                        <div className="space-y-5 py-2">
+                        <div className="space-y-5 py-2 min-w-0">
                             {/* SELETOR RÁPIDO DAS 2 EMPRESAS PRINCIPAIS: CED (BOLETO 30/60/90) vs BRUTA (CARTÃO) */}
-                            <div className="p-3 rounded-2xl bg-gradient-to-r from-amber-500/10 via-primary/5 to-purple-500/10 border border-amber-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div>
-                                    <span className="text-[10px] font-black uppercase tracking-widest text-amber-400 flex items-center gap-1.5">
-                                        <Building2 className="h-3.5 w-3.5" />
+                            <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/10 via-primary/5 to-purple-500/10 border border-amber-500/25 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                    <span className="text-[11px] font-black uppercase tracking-widest text-amber-400 flex items-center gap-1.5">
+                                        <Building2 className="h-3.5 w-3.5 shrink-0" />
                                         Fornecedor da Nota (Configuração Automática)
                                     </span>
-                                    <p className="text-[11px] text-muted-foreground">
+                                    <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
                                         Clique na empresa para já configurar <strong>CED no Boleto (30/60/90)</strong> ou <strong>Bruta no Cartão</strong>:
                                     </p>
                                 </div>
@@ -5898,16 +5898,16 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                             </div>
 
                             {/* BARRA PARA SOMAR 2 OU MAIS NOTAS XML NOS MESMOS BOLETOS 3x */}
-                            <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 space-y-2.5">
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                                    <div>
-                                        <span className="text-[10px] font-black uppercase tracking-widest text-sky-400 flex items-center gap-1.5">
-                                            <Layers className="h-3.5 w-3.5" />
+                            <div className="p-4 rounded-2xl bg-sky-500/10 border border-sky-500/30 space-y-2.5">
+                                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <span className="text-[11px] font-black uppercase tracking-widest text-sky-400 flex items-center gap-1.5">
+                                            <Layers className="h-3.5 w-3.5 shrink-0" />
                                             {parsedXml.sourceNotes.length > 1
                                                 ? `${parsedXml.sourceNotes.length} Notas Fiscais Somadas nos mesmos Boletos!`
                                                 : "Veio 2 Notas (ou mais) com os Boletos somados em 3x?"}
                                         </span>
-                                        <p className="text-[11px] text-muted-foreground">
+                                        <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
                                             {parsedXml.sourceNotes.length > 1
                                                 ? "O valor das notas abaixo já foi somado e dividido automaticamente nas parcelas/boletos."
                                                 : "Puxe o 2º arquivo XML aqui para somar o valor das duas notas e dividir tudo nos mesmos 3 boletos."}
@@ -5917,7 +5917,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                         type="button"
                                         size="sm"
                                         onClick={() => appendXmlInputRef.current?.click()}
-                                        className="h-9 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-black uppercase tracking-wider text-[11px] px-4 shrink-0 shadow-lg shadow-sky-500/20"
+                                        className="h-10 w-full md:w-auto rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-black uppercase tracking-wider text-xs px-5 shrink-0 shadow-lg shadow-sky-500/20"
                                     >
                                         <Plus className="h-4 w-4 mr-1.5" />
                                         Somar +1 Nota (XML)
@@ -5988,23 +5988,23 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                             </div>
 
                             {/* CABEÇALHO RESUMO DA NOTA */}
-                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
-                                <div className="sm:col-span-2">
-                                    <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground block">
+                            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 p-4 rounded-2xl bg-white/[0.03] border border-white/10">
+                                <div className="md:col-span-5 min-w-0">
+                                    <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block">
                                         Fornecedor / Emitente
                                     </span>
-                                    <span className="text-xs font-bold text-foreground truncate block">
+                                    <span className="text-sm font-bold text-foreground break-words block mt-0.5">
                                         {parsedXml.emitterName}
                                     </span>
-                                    <span className="text-[10px] font-tech text-muted-foreground">
+                                    <span className="text-xs font-tech text-muted-foreground break-words block mt-0.5">
                                         CNPJ/CPF: {parsedXml.emitterCnpj || "Não informado"} •{" "}
                                         {parsedXml.sourceNotes.length > 1
                                             ? `NFs #${parsedXml.invoiceNumber}`
                                             : `Série ${parsedXml.series}`}
                                     </span>
                                 </div>
-                                <div>
-                                    <span className="text-[9px] font-black uppercase tracking-widest text-amber-400 block mb-1">
+                                <div className="md:col-span-3 min-w-0">
+                                    <span className="text-[10px] font-black uppercase tracking-widest text-amber-400 block mb-1">
                                         Data Base (30 / 60 / 90)
                                     </span>
                                     <Input
@@ -6028,22 +6028,22 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                 setXmlInstallments(updatedInst);
                                             }
                                         }}
-                                        className="h-8 rounded-lg bg-black/40 border-amber-500/30 font-tech text-xs font-bold text-amber-300"
+                                        className="h-9 w-full rounded-lg bg-black/40 border-amber-500/30 font-tech text-xs sm:text-sm font-bold text-amber-300"
                                     />
                                 </div>
-                                <div>
-                                    <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground block">
+                                <div className="md:col-span-4 min-w-0">
+                                    <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block">
                                         {parsedXml.sourceNotes.length > 1
                                             ? `Total Somado (${parsedXml.sourceNotes.length} Notas)`
                                             : "Valor Total da Nota"}
                                     </span>
-                                    <span className="text-lg font-tech font-black text-primary block">
+                                    <span className="text-xl sm:text-2xl font-tech font-black text-primary block mt-0.5">
                                         {formatCurrency(parsedXml.totalAmount)}
                                     </span>
                                     {(parsedXml.freightAmount > 0 ||
                                         parsedXml.discountAmount > 0 ||
                                         parsedXml.otherAmount > 0) && (
-                                        <span className="text-[9px] font-tech text-muted-foreground block">
+                                        <span className="text-[11px] font-tech text-muted-foreground leading-relaxed break-words block mt-0.5">
                                             Prod: {formatCurrency(parsedXml.productsTotal)}
                                             {parsedXml.freightAmount > 0
                                                 ? ` | Frete: +${formatCurrency(parsedXml.freightAmount)}`
@@ -6081,7 +6081,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                 const val = e.target.value;
                                                 if (val) handleApplyBulkClientToItems(val, false);
                                             }}
-                                            className="h-8 rounded-xl border border-emerald-500/30 bg-black/50 px-2.5 text-xs font-semibold text-foreground focus:outline-none focus:ring-1 focus:ring-emerald-500 max-w-[250px]"
+                                            className="h-9 rounded-xl border border-emerald-500/30 bg-black/50 px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-1 focus:ring-emerald-500 w-full sm:w-auto sm:min-w-[280px] sm:max-w-[360px]"
                                         >
                                             <option value="">⚡ Aplicar cliente a todos os itens...</option>
                                             <option value="ESTOQUE">🏢 ESTOQUE GERAL (Marcenaria)</option>
@@ -6119,9 +6119,9 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                             variant="outline"
                                             size="sm"
                                             onClick={() => setShowNewClientInput((prev) => !prev)}
-                                            className="h-8 rounded-xl text-[10px] font-bold border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                                            className="h-9 rounded-xl text-xs font-bold border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 px-3"
                                         >
-                                            <Plus className="h-3 w-3 mr-1" />
+                                            <Plus className="h-3.5 w-3.5 mr-1" />
                                             Digitar Cliente Avulso
                                         </Button>
                                     </div>
@@ -6162,7 +6162,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                 )}
 
                                 {/* LISTA DE ITENS DO XML COM SELETOR DE CLIENTE E DIVISÃO DE ITEM */}
-                                <div className="max-h-72 overflow-y-auto rounded-xl border border-white/10 bg-black/40 divide-y divide-white/[0.06]">
+                                <div className="max-h-[34rem] overflow-y-auto rounded-xl border border-white/10 bg-black/40 divide-y divide-white/[0.06]">
                                     {parsedXml.items.map((item) => {
                                         const itemSplits = xmlItemSplits[item.id] || [
                                             {
@@ -6180,8 +6180,8 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                         const itemDiff = item.totalPrice - itemAllocatedSum;
 
                                         return (
-                                            <div key={item.id} className="p-3 space-y-2 hover:bg-white/[0.02] transition-colors">
-                                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                            <div key={item.id} className="p-3.5 space-y-2.5 hover:bg-white/[0.02] transition-colors">
+                                                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                                                     <div className="min-w-0 flex-1">
                                                         <div className="flex items-center gap-2 flex-wrap">
                                                             {parsedXml.sourceNotes.length > 1 && item.invoiceNumber && (
@@ -6192,7 +6192,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                             <span className="px-1.5 py-0.5 rounded bg-primary/15 text-primary font-tech text-[10px] font-bold">
                                                                 #{item.code}
                                                             </span>
-                                                            <span className="font-bold text-xs text-foreground">
+                                                            <span className="font-bold text-xs sm:text-sm text-foreground break-words">
                                                                 {item.name}
                                                             </span>
                                                         </div>
@@ -6222,7 +6222,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                     </div>
 
                                                     {!isMultiSplit ? (
-                                                        <div className="flex items-center gap-2 shrink-0">
+                                                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
                                                             <select
                                                                 value={itemSplits[0]?.client || ""}
                                                                 onChange={(e) =>
@@ -6233,7 +6233,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                                     )
                                                                 }
                                                                 className={cn(
-                                                                    "h-8 rounded-lg border px-2.5 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500 w-56 sm:w-64",
+                                                                    "h-9 rounded-lg border px-3 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500 w-full sm:w-72 xl:w-80",
                                                                     itemSplits[0]?.client
                                                                         ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
                                                                         : "border-amber-500/40 bg-amber-500/10 text-amber-200"
@@ -6289,9 +6289,9 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                                 size="sm"
                                                                 onClick={() => handleDivideXmlItem(item)}
                                                                 title="Dividir este item entre 2 ou mais clientes"
-                                                                className="h-8 px-2.5 rounded-lg border-white/15 bg-white/[0.03] hover:bg-emerald-500/15 hover:text-emerald-300 hover:border-emerald-500/30 text-[10px] font-bold gap-1 shrink-0"
+                                                                className="h-9 px-3 rounded-lg border-white/15 bg-white/[0.03] hover:bg-emerald-500/15 hover:text-emerald-300 hover:border-emerald-500/30 text-xs font-bold gap-1.5 shrink-0"
                                                             >
-                                                                <Split className="h-3 w-3" />
+                                                                <Split className="h-3.5 w-3.5" />
                                                                 Dividir Item
                                                             </Button>
                                                         </div>
@@ -6426,7 +6426,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
 
                                                     if (stockQtyForThisItem <= 0) {
                                                         return (
-                                                            <div className="flex items-center gap-1.5 text-[10px] font-bold text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1">
+                                                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-bold text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-3 py-1.5">
                                                                 <span>🚫 Material com Nome de Cliente —</span>
                                                                 <span className="text-white">NÃO entra no Estoque</span>
                                                                 <span className="text-muted-foreground font-normal">
@@ -6498,7 +6498,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                                         [item.id]: val,
                                                                     }));
                                                                 }}
-                                                                className="h-6 rounded bg-black/60 border border-white/15 px-1.5 text-[10px] text-emerald-200 max-w-[230px]"
+                                                                className="h-7 rounded-lg bg-black/60 border border-white/15 px-2 text-[11px] text-emerald-200 w-full sm:w-auto sm:max-w-[360px]"
                                                                 title="Escolher em qual item do estoque somar"
                                                             >
                                                                 {matchedStock && (
@@ -6540,14 +6540,14 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                 </strong>
                                             </span>
                                         </div>
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
                                             {xmlClientAllocationSummary.groups.map((grp) => (
                                                 <div
                                                     key={grp.client}
-                                                    className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 flex flex-col justify-between gap-1"
+                                                    className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex flex-col justify-between gap-1.5"
                                                 >
                                                     <div className="flex items-center justify-between gap-2">
-                                                        <span className="text-xs font-bold text-foreground truncate">
+                                                        <span className="text-xs font-bold text-foreground break-words">
                                                             {grp.client === "ESTOQUE"
                                                                 ? "🏢 ESTOQUE GERAL"
                                                                 : `👤 ${grp.client}`}
@@ -6559,7 +6559,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                             </span>
                                                         </span>
                                                     </div>
-                                                    <p className="text-[10px] text-muted-foreground truncate">
+                                                    <p className="text-[11px] text-muted-foreground break-words leading-relaxed">
                                                         Itens: {grp.itemsSummaryText}
                                                     </p>
                                                 </div>
@@ -6927,13 +6927,13 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                 </div>
                                             </div>
 
-                                            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                                            <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
                                                 {xmlInstallments.map((inst, idx) => (
                                                     <div
                                                         key={inst.id}
-                                                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-black/40 border border-white/10"
+                                                        className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center p-3 rounded-xl bg-black/40 border border-white/10"
                                                     >
-                                                        <div className="sm:col-span-2 flex items-center gap-2">
+                                                        <div className="lg:col-span-2 flex items-center gap-2">
                                                             <span className="px-2 py-1 rounded-lg bg-primary/15 text-primary font-tech text-xs font-black">
                                                                 {idx + 1}/{xmlInstallments.length}
                                                             </span>
@@ -6948,7 +6948,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                                             e.target.value
                                                                         )
                                                                     }
-                                                                    className="h-7 w-14 rounded-lg bg-black/50 border-white/10 font-tech text-xs text-center px-1"
+                                                                    className="h-8 w-16 rounded-lg bg-black/50 border-white/10 font-tech text-xs text-center px-1"
                                                                     title="Dias após a emissão da nota"
                                                                 />
                                                                 <span className="text-[10px] text-muted-foreground">
@@ -6957,7 +6957,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                             </div>
                                                         </div>
 
-                                                        <div className="sm:col-span-3 flex items-center gap-1.5">
+                                                        <div className="lg:col-span-3 flex items-center gap-1.5">
                                                             <span className="text-[10px] text-muted-foreground shrink-0">
                                                                 Vencimento:
                                                             </span>
@@ -6975,7 +6975,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                             />
                                                         </div>
 
-                                                        <div className="sm:col-span-3">
+                                                        <div className="lg:col-span-3">
                                                             <select
                                                                 value={inst.paymentMethod}
                                                                 onChange={(e) =>
@@ -6995,7 +6995,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                             </select>
                                                         </div>
 
-                                                        <div className="sm:col-span-2 flex items-center gap-1">
+                                                        <div className="lg:col-span-2 flex items-center gap-1">
                                                             <span className="text-[10px] text-muted-foreground">
                                                                 R$
                                                             </span>
@@ -7014,7 +7014,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                                             />
                                                         </div>
 
-                                                        <div className="sm:col-span-2 flex items-center justify-end gap-1.5">
+                                                        <div className="lg:col-span-2 flex items-center justify-end gap-1.5">
                                                             <select
                                                                 value={inst.status}
                                                                 onChange={(e) =>
@@ -7062,7 +7062,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                         </div>
                     )}
 
-                    <DialogFooter className="gap-2 flex-wrap">
+                    <DialogFooter className="pt-3 border-t border-white/10 gap-2.5 flex-wrap">
                         <Button
                             variant="ghost"
                             onClick={() => setIsXmlDialogOpen(false)}
@@ -7353,7 +7353,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
 
             {/* MODAL 4: VISUALIZADOR DE ITENS SEPARADOS DA NOTA FISCAL */}
             <Dialog open={Boolean(viewingInvoice)} onOpenChange={(o) => !o && setViewingInvoice(null)}>
-                <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto bg-[#0c0c10] border border-white/15 shadow-2xl rounded-3xl text-foreground">
+                <DialogContent className="w-[95%] max-w-5xl max-h-[94%] overflow-y-auto overflow-x-hidden bg-[#0c0c10] border border-white/15 shadow-2xl rounded-3xl text-foreground">
                     {viewingInvoice &&
                         (() => {
                             const xmlMeta = parseStoredXmlPayload(viewingInvoice);
@@ -7509,7 +7509,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                                         )}
                                     </div>
 
-                                    <DialogFooter className="gap-2 flex-wrap">
+                                    <DialogFooter className="pt-3 border-t border-white/10 gap-2.5 flex-wrap">
                                         <Button
                                             variant="ghost"
                                             onClick={() => setViewingInvoice(null)}
