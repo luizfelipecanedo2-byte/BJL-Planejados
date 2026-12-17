@@ -757,7 +757,7 @@ const Orcamento = () => {
         const loadCrmAndClients = async () => {
             try {
                 const [salesRes, clientsRes] = await Promise.all([
-                    supabase.from('sales').select('id, client_name, client_phone, product, status').order('created_at', { ascending: false }).limit(60),
+                    supabase.from('sales').select('id, client_name, client_phone, product, status, budget_id').order('created_at', { ascending: false }).limit(60),
                     supabase.from('clients').select('id, name, phone').order('name', { ascending: true }).limit(60),
                 ]);
 
@@ -765,14 +765,25 @@ const Orcamento = () => {
 
                 if (salesRes.data) {
                     salesRes.data.forEach(s => {
-                        if (s.client_name) {
+                        if (!s.client_name) return;
+                        const isOpenUnlinkedLead =
+                            !s.budget_id &&
+                            !['fechado', 'pos_venda', 'nao_fechou'].includes(s.status || '');
+                        if (isOpenUnlinkedLead) {
                             combined.push({
                                 id: s.id,
                                 name: s.client_name,
                                 phone: s.client_phone || undefined,
                                 type: 'lead',
                                 status: s.status,
-                                product: s.product || undefined,
+                                product: s.product ? s.product.replace(/^(?:Orçamento:\s*)+/i, '').trim() : undefined,
+                            });
+                        } else if (!combined.some(item => item.name.trim().toLowerCase() === s.client_name.trim().toLowerCase())) {
+                            combined.push({
+                                id: `client-from-sale-${s.id}`,
+                                name: s.client_name,
+                                phone: s.client_phone || undefined,
+                                type: 'client',
                             });
                         }
                     });

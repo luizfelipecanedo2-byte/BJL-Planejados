@@ -82,36 +82,46 @@ export function useBudgets() {
         try {
             let existingSale: any = null;
 
-            // 1. Procurar por budget_id
+            // 1. Procurar por budget_id (vínculo exato deste orçamento)
             if (savedBudget.id) {
                 const { data: byBudget } = await supabase
                     .from('sales')
-                    .select('id, status, closed_date, client_phone, client_email, product')
+                    .select('id, status, closed_date, client_phone, client_email, product, budget_id')
                     .eq('budget_id', savedBudget.id)
                     .maybeSingle();
                 if (byBudget) existingSale = byBudget;
             }
 
-            // 2. Se não encontrou e veio sale_id explícito
+            const isReusableOpenLead = (saleRow: any) => {
+                if (!saleRow) return false;
+                if (saleRow.budget_id && saleRow.budget_id !== savedBudget.id) return false;
+                if (['fechado', 'pos_venda', 'nao_fechou'].includes(saleRow.status)) return false;
+                return true;
+            };
+
+            // 2. Se não encontrou e veio sale_id explícito (apenas se for lead aberto sem outro orçamento)
             if (!existingSale && savedBudget.sale_id) {
                 const { data: bySaleId } = await supabase
                     .from('sales')
-                    .select('id, status, closed_date, client_phone, client_email, product')
+                    .select('id, status, closed_date, client_phone, client_email, product, budget_id')
                     .eq('id', savedBudget.sale_id)
                     .maybeSingle();
-                if (bySaleId) existingSale = bySaleId;
+                if (isReusableOpenLead(bySaleId)) {
+                    existingSale = bySaleId;
+                }
             }
 
-            // 3. Se ainda não encontrou, procurar por nome do cliente (case-insensitive)
+            // 3. Se ainda não encontrou, procurar apenas lead EM ABERTO do mesmo cliente (nunca sobrescrever venda já fechada ou de outro orçamento)
             if (!existingSale && savedBudget.client_name?.trim()) {
                 const { data: byClientName } = await supabase
                     .from('sales')
-                    .select('id, status, closed_date, client_phone, client_email, product')
+                    .select('id, status, closed_date, client_phone, client_email, product, budget_id')
                     .ilike('client_name', savedBudget.client_name.trim())
                     .order('created_at', { ascending: false })
-                    .limit(1);
-                if (byClientName && byClientName.length > 0) {
-                    existingSale = byClientName[0];
+                    .limit(10);
+                const openUnlinkedLead = (byClientName || []).find(isReusableOpenLead);
+                if (openUnlinkedLead) {
+                    existingSale = openUnlinkedLead;
                 }
             }
 
@@ -165,9 +175,13 @@ export function useBudgets() {
                 closedDate = null;
             }
 
+            const cleanProjectTitle = (savedBudget.project_name || "Marcenaria")
+                .replace(/^(?:Orçamento:\s*)+/i, "")
+                .trim() || "Marcenaria";
+
             const saleData: any = {
                 client_name: savedBudget.client_name,
-                product: `Orçamento: ${savedBudget.project_name || "Marcenaria"}`,
+                product: `Orçamento: ${cleanProjectTitle}`,
                 quantity: 1,
                 unit_price: savedBudget.total_value,
                 total_value: savedBudget.total_value,
