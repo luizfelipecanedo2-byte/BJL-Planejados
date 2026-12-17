@@ -159,11 +159,33 @@ const Financeiro = () => {
     }
   };
 
+  const fetchAllAllocationsFromDB = async () => {
+    let allAllocations: any[] = [];
+    let from = 0;
+    const pageSize = 1000;
+    let hasMore = true;
+
+    while (hasMore) {
+      const { data: batch, error } = await supabase
+        .from('transaction_allocations')
+        .select('*')
+        .range(from, from + pageSize - 1);
+      if (error) throw error;
+      if (batch && batch.length > 0) {
+        allAllocations = allAllocations.concat(batch);
+        from += pageSize;
+        if (batch.length < pageSize) hasMore = false;
+      } else {
+        hasMore = false;
+      }
+    }
+    return allAllocations;
+  };
+
   const fetchTransactionAllocations = async () => {
     try {
-      const { data, error } = await supabase.from('transaction_allocations').select('*');
-      if (error) throw error;
-      setTransactionAllocations(data || []);
+      const data = await fetchAllAllocationsFromDB();
+      setTransactionAllocations(data);
     } catch (error) {
       console.error('Error fetching allocations:', error);
     }
@@ -195,12 +217,12 @@ const Financeiro = () => {
         }
       }
 
-      const { data: allocations, error: allocError } = await supabase
-        .from('transaction_allocations')
-        .select('*');
-
-      if (!allocError && allocations) {
+      let allocations: any[] = [];
+      try {
+        allocations = await fetchAllAllocationsFromDB();
         setTransactionAllocations(allocations);
+      } catch (allocError) {
+        console.error('Error fetching allocations inside fetchTransactions:', allocError);
       }
 
       const allocationsByTxId = new Map<string, any[]>();
@@ -518,7 +540,7 @@ const Financeiro = () => {
         if (e.items) items = [...items, ...e.items];
       });
 
-      // Transações diretas vinculadas à OS (APENAS aquelas que não foram rateadas)
+      // Transações diretas vinculadas à OS (APENAS aquelas que não foram rateadas e não são notas multi-destino [Estoque / OS-... / OS-...])
       const directTransactions = transactions.filter(t => {
         if (t.type !== 'expense') return false;
 
@@ -529,11 +551,19 @@ const Financeiro = () => {
 
         const matchesOrderService = t.orderService && norm(t.orderService).includes(ticketClean);
         const matchesService = t.service && norm(t.service).includes(ticketClean);
-        const matchesDesc = t.description && norm(t.description).includes(ticketClean);
+
+        const descText = t.description || '';
+        const hasMultiTargetBracket = /\[[^\]]*\/[^\]]*\]/.test(descText);
+        const descOsTokens = new Set(
+          Array.from(descText.matchAll(/\bos[-\s#]*(\d+(?:-\d+)?)\b/gi)).map(m => m[1].replace(/^0+(?=\d)/, ""))
+        );
+        const isMultiTargetDesc = !matchesOrderService && !matchesService && (hasMultiTargetBracket || descOsTokens.size > 1);
+        const matchesDesc = !isMultiTargetDesc && descText && norm(descText).includes(ticketClean);
+
         const hasOtherExplicitOS =
           (t.orderService && /\bos[-\s#]*\d+/i.test(t.orderService)) ||
           (t.service && /\bos[-\s#]*\d+/i.test(t.service)) ||
-          (t.description && /\bos[-\s#]*\d+/i.test(t.description));
+          (descText && /\bos[-\s#]*\d+/i.test(descText));
         const matchesContact = !hasOtherExplicitOS && t.contact && clientClean && norm(t.contact) === clientClean;
 
         return matchesOrderService || matchesService || matchesDesc || (matchesContact && t.category === "Despesa com Serviço");
@@ -1949,32 +1979,69 @@ const Financeiro = () => {
         });
       }
 
+      const siblingSplitsByTxId = new Map<string, Array<{ client: string; amount: number; description: string }>>();
+
       if (updates.costSplits !== undefined) {
         try {
           const targetIds = [id, ...(applyToAllInstallments ? siblings.map(s => s.id) : [])];
-
-          // Delete existing allocations for all targeted transactions
-          const { error: deleteError } = await supabase
-            .from('transaction_allocations')
-            .delete()
-            .in('transaction_id', targetIds);
-          if (deleteError) {
-            console.error("Erro ao deletar rateios:", deleteError);
-          }
-
           const validSplits = (updates.costSplits || []).filter(s => s.client && s.client.trim() !== "" && Number(s.amount) > 0);
-          if (validSplits.length > 0) {
-            const splitsToInsert: any[] = [];
+          const baseSplitSum = validSplits.reduce((sum, s) => sum + Number(s.amount), 0);
+          const explicitlyClearedSplits = Array.isArray(updates.costSplits) && updates.costSplits.length === 0;
+
+          const splitsToInsert: any[] = [];
+          if (validSplits.length > 0 && baseSplitSum > 0) {
             for (const targetId of targetIds) {
-              for (const split of validSplits) {
+              const txObj = targetId === id ? { ...targetTx, ...updates } : siblings.find(s => s.id === targetId);
+              const txAmt = Number(txObj?.amount ?? baseSplitSum);
+              const parcelMatch = (txObj?.description || "").match(/\((\d+)\/(\d+)\)\s*$/) ||
+                                  (txObj?.description || "").match(/parcela\s+(\d+)\/(\d+)/i);
+
+              let runningSum = 0;
+              const computedForTx: Array<{ client: string; amount: number; description: string }> = [];
+
+              validSplits.forEach((split, idx) => {
+                const isLast = idx === validSplits.length - 1;
+                const scaledAmt = Math.abs(txAmt - baseSplitSum) < 0.005
+                  ? Number(Number(split.amount).toFixed(2))
+                  : isLast
+                    ? Number(Math.max(0, txAmt - runningSum).toFixed(2))
+                    : Number(((Number(split.amount) / baseSplitSum) * txAmt).toFixed(2));
+                runningSum = Number((runningSum + scaledAmt).toFixed(2));
+
+                let splitDesc = (split.description || "").trim();
+                if (parcelMatch && /\[Parc\.\s*\d+\/\d+\]/i.test(splitDesc)) {
+                  splitDesc = splitDesc.replace(/\[Parc\.\s*\d+\/\d+\]/i, `[Parc. ${parcelMatch[1]}/${parcelMatch[2]}]`);
+                }
+
+                computedForTx.push({
+                  client: split.client.trim(),
+                  amount: scaledAmt,
+                  description: splitDesc
+                });
+
                 splitsToInsert.push({
                   transaction_id: targetId,
                   client_name: split.client.trim(),
-                  amount: Number(split.amount),
-                  description: (split.description || "").trim()
+                  amount: scaledAmt,
+                  description: splitDesc
                 });
-              }
+              });
+
+              siblingSplitsByTxId.set(targetId, computedForTx);
             }
+          }
+
+          if (splitsToInsert.length > 0 || explicitlyClearedSplits) {
+            const { error: deleteError } = await supabase
+              .from('transaction_allocations')
+              .delete()
+              .in('transaction_id', targetIds);
+            if (deleteError) {
+              console.error("Erro ao deletar rateios:", deleteError);
+            }
+          }
+
+          if (splitsToInsert.length > 0) {
             const { error: splitError } = await supabase.from('transaction_allocations').insert(splitsToInsert);
             if (splitError) console.error("Erro ao inserir rateios:", splitError);
           }
@@ -1985,13 +2052,23 @@ const Financeiro = () => {
 
       const siblingIds = new Set(siblings.map(s => s.id));
       setTransactions(transactions.map(t => {
-        if (t.id === id) return { ...t, ...updates };
-        if (applyToAllInstallments && siblingIds.has(t.id)) {
-          return { ...t, costSplits: updates.costSplits };
+        if (t.id === id) {
+          return {
+            ...t,
+            ...updates,
+            costSplits: updates.costSplits !== undefined
+              ? (siblingSplitsByTxId.get(id) || [])
+              : t.costSplits
+          };
+        }
+        if (updates.costSplits !== undefined && applyToAllInstallments && siblingIds.has(t.id)) {
+          return { ...t, costSplits: siblingSplitsByTxId.get(t.id) || [] };
         }
         return t;
       }));
-      fetchTransactionAllocations();
+      if (updates.costSplits !== undefined) {
+        fetchTransactionAllocations();
+      }
       if (siblings.length > 0 && applyToAllInstallments) {
         toast.success(`Lançamento e todas as ${siblings.length + 1} parcelas no boleto atualizados com sucesso!`);
       } else {
@@ -2518,10 +2595,11 @@ const Financeiro = () => {
         </TabsContent>
         <TabsContent value="notas_fiscais" forceMount className={activeTab === "notas_fiscais" ? "block" : "hidden"}>
           <NotaFiscalTab
-            onRefresh={() => {
-              fetchTransactions();
-              fetchTransactionAllocations();
-              fetchServiceExpenses();
+            onRefresh={async () => {
+              await Promise.all([
+                fetchTransactions(),
+                fetchServiceExpenses(),
+              ]);
             }}
             onNavigateToLancamentos={() => {
               setActiveTab("lancamentos");

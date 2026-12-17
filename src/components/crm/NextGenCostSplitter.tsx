@@ -140,23 +140,36 @@ export const NextGenCostSplitter: React.FC<NextGenCostSplitterProps> = ({
                             <div className="flex gap-2 items-center">
                                 {/* Seleção do Projeto / OS */}
                                 <div className="flex-1 min-w-0">
-                                    <select
-                                        value={split.client}
-                                        onChange={(e) => handleUpdate(index, 'client', e.target.value)}
-                                        className="w-full h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground focus:ring-1 focus:ring-emerald-500 focus:outline-none"
-                                    >
-                                        <option value="">Selecione o Projeto / OS...</option>
-                                        <option value="ESTOQUE">🏢 ESTOQUE GERAL</option>
-                                        {serviceOrders.map((os) => {
+                                    {(() => {
+                                        const osOptions = serviceOrders.map((os) => {
                                             const actionText = os.action ? ` (${os.action.trim()})` : '';
                                             const label = `${os.ticketNumber} - ${os.client.trim()}${actionText}`;
-                                            return (
-                                                <option key={os.id} value={label}>
-                                                    {label}
-                                                </option>
-                                            );
-                                        })}
-                                    </select>
+                                            return { id: os.id, label };
+                                        });
+                                        const hasCustomClient =
+                                            Boolean(split.client) &&
+                                            split.client !== 'ESTOQUE' &&
+                                            !osOptions.some((o) => o.label === split.client);
+
+                                        return (
+                                            <select
+                                                value={split.client}
+                                                onChange={(e) => handleUpdate(index, 'client', e.target.value)}
+                                                className="w-full h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                                            >
+                                                <option value="">Selecione o Projeto / OS...</option>
+                                                <option value="ESTOQUE">🏢 ESTOQUE GERAL</option>
+                                                {hasCustomClient && (
+                                                    <option value={split.client}>{split.client}</option>
+                                                )}
+                                                {osOptions.map((o) => (
+                                                    <option key={o.id} value={o.label}>
+                                                        {o.label}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        );
+                                    })()}
                                 </div>
 
                                 {/* Cor na Nota */}

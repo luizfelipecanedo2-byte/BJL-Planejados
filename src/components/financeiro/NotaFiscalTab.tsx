@@ -285,7 +285,7 @@ interface XmlInstallmentItem {
 }
 
 interface NotaFiscalTabProps {
-    onRefresh?: () => void;
+    onRefresh?: () => void | Promise<void>;
     onNavigateToLancamentos?: () => void;
 }
 
@@ -3384,7 +3384,7 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
             }
 
             if (onRefresh) {
-                onRefresh();
+                await onRefresh();
             }
 
             toast.success(

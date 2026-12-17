@@ -126,11 +126,26 @@ export default function ProfitabilityTab() {
                 }
             }
 
-            // 3. Buscar rateios (transaction_allocations) e gastos manuais (service_expenses)
-            const [{ data: allocationsData }, { data: manualExpensesData }] = await Promise.all([
-                supabase.from("transaction_allocations").select("*"),
-                supabase.from("service_expenses").select("*"),
-            ]);
+            // 3. Buscar rateios (transaction_allocations) com paginação e gastos manuais (service_expenses)
+            let allocationsData: any[] = [];
+            let allocFrom = 0;
+            let allocHasMore = true;
+            while (allocHasMore) {
+                const { data: allocBatch, error: allocErr } = await supabase
+                    .from("transaction_allocations")
+                    .select("*")
+                    .range(allocFrom, allocFrom + pageSize - 1);
+                if (allocErr) break;
+                if (allocBatch && allocBatch.length > 0) {
+                    allocationsData = allocationsData.concat(allocBatch);
+                    allocFrom += pageSize;
+                    if (allocBatch.length < pageSize) allocHasMore = false;
+                } else {
+                    allocHasMore = false;
+                }
+            }
+
+            const { data: manualExpensesData } = await supabase.from("service_expenses").select("*");
 
             const serviceOrders = [...(osData || [])].sort((a, b) =>
                 compareOSDesc(a.ticket_number, b.ticket_number)
@@ -205,7 +220,12 @@ export default function ProfitabilityTab() {
 
                     const matchesOSField = textMatchesOSTicket(t.order_service, ticketNumber, true);
                     const matchesServiceField = textMatchesOSTicket(t.service, ticketNumber, true);
-                    const matchesDesc = textMatchesOSTicket(t.description, ticketNumber, false);
+
+                    const descText = t.description || "";
+                    const hasMultiTargetBracket = /\[[^\]]*\/[^\]]*\]/.test(descText);
+                    const distinctDescOSTokens = new Set(extractOSTokensFromText(descText));
+                    const isMultiTargetDesc = !matchesOSField && !matchesServiceField && (hasMultiTargetBracket || distinctDescOSTokens.size > 1);
+                    const matchesDesc = !isMultiTargetDesc && textMatchesOSTicket(descText, ticketNumber, false);
 
                     if (matchesOSField || matchesServiceField || matchesDesc) {
                         return true;

@@ -99,6 +99,9 @@ const TransactionFormDialog = ({
     const [costSplits, setCostSplits] = useState<Array<{ client: string; amount: string; description: string; color?: string }>>([
         { client: "", amount: "", description: "" }
     ]);
+    const [costSplitsDirty, setCostSplitsDirty] = useState(false);
+    const [hadOriginalCostSplits, setHadOriginalCostSplits] = useState(false);
+    const [isLoadingSplits, setIsLoadingSplits] = useState(false);
     const [applyToAllInstallments, setApplyToAllInstallments] = useState(true);
 
     const installmentInfo = useMemo(() => {
@@ -198,7 +201,28 @@ const TransactionFormDialog = ({
     });
 
     useEffect(() => {
+        let cancelled = false;
+
+        const mapSplitsToForm = (splitsList: Array<{ client: string; amount: number; description?: string }>) =>
+            splitsList.map(cs => {
+                let color = "";
+                let description = cs.description || "";
+                const colorRegex = /^([🔴🟢🔵🟡🟠🟣⚫])\s*(.*)$/;
+                const match = description.match(colorRegex);
+                if (match) {
+                    color = match[1];
+                    description = match[2];
+                }
+                return {
+                    client: cs.client,
+                    amount: cs.amount.toString(),
+                    description: description,
+                    color: color
+                };
+            });
+
         if (editingTransaction) {
+            setCostSplitsDirty(false);
             setType(editingTransaction.type);
             setCategory(editingTransaction.category);
             setStatus(editingTransaction.status);
@@ -217,31 +241,47 @@ const TransactionFormDialog = ({
                 orderService: editingTransaction.orderService || "",
                 boletoUrl: editingTransaction.boletoUrl || "",
             });
-            // Populate cost splits if they exist
+            // Populate cost splits if they exist in memory, or fetch fallback from Supabase to prevent race conditions right after NF import
             if (editingTransaction.costSplits && editingTransaction.costSplits.length > 0) {
+                setIsLoadingSplits(false);
                 setIsCostSplit(true);
-                setCostSplits(editingTransaction.costSplits.map(cs => {
-                    let color = "";
-                    let description = cs.description || "";
-                    const colorRegex = /^([🔴🟢🔵🟡🟠🟣⚫])\s*(.*)$/;
-                    const match = description.match(colorRegex);
-                    if (match) {
-                        color = match[1];
-                        description = match[2];
-                    }
-                    return {
-                        client: cs.client,
-                        amount: cs.amount.toString(),
-                        description: description,
-                        color: color
-                    };
-                }));
+                setHadOriginalCostSplits(true);
+                setCostSplits(mapSplitsToForm(editingTransaction.costSplits));
             } else {
                 setIsCostSplit(false);
+                setHadOriginalCostSplits(false);
                 setCostSplits([{ client: "", amount: "", description: "" }]);
+
+                if (editingTransaction.type === 'expense' && editingTransaction.id) {
+                    setIsLoadingSplits(true);
+                    supabase
+                        .from('transaction_allocations')
+                        .select('client_name, amount, description')
+                        .eq('transaction_id', editingTransaction.id)
+                        .then(({ data }) => {
+                            if (cancelled) return;
+                            setIsLoadingSplits(false);
+                            if (!data || data.length === 0) return;
+                            const dbSplits = data.map((a: any) => ({
+                                client: a.client_name,
+                                amount: Number(a.amount),
+                                description: a.description || ""
+                            }));
+                            setIsCostSplit(true);
+                            setHadOriginalCostSplits(true);
+                            setCostSplits(mapSplitsToForm(dbSplits));
+                        }, () => {
+                            if (!cancelled) setIsLoadingSplits(false);
+                        });
+                } else {
+                    setIsLoadingSplits(false);
+                }
             }
         } else {
             // Reset Default state
+            setIsLoadingSplits(false);
+            setCostSplitsDirty(false);
+            setHadOriginalCostSplits(false);
             setType(initialType);
             setCategory("");
             setStatus("pending");
@@ -273,6 +313,10 @@ const TransactionFormDialog = ({
             setIsCostSplit(false);
             setCostSplits([{ client: "", amount: "", description: "" }]);
         }
+
+        return () => {
+            cancelled = true;
+        };
     }, [editingTransaction, open, initialType]);
 
     const handleUpdateField = (field: string, value: string) => {
@@ -365,8 +409,19 @@ const TransactionFormDialog = ({
             // Ensure recurring fields are consistent if we add them later
         };
 
+        const amountChanged = editingTransaction
+            ? Math.abs(amount - Number(editingTransaction.amount)) > 0.009
+            : false;
+
+        if (editingTransaction && isLoadingSplits && (costSplitsDirty || amountChanged)) {
+            alert("Aguarde um instante enquanto os rateios deste lançamento terminam de carregar.");
+            return;
+        }
+
+        const shouldUpdateSplits = !editingTransaction || costSplitsDirty || (isCostSplit && amountChanged);
+
         let formattedSplits: any[] | undefined = undefined;
-        if (isCostSplit && type === 'expense') {
+        if (shouldUpdateSplits && isCostSplit && type === 'expense') {
             const validSplits = costSplits.filter(s => s.client && s.client.trim() !== "" && Number(s.amount) > 0);
             if (validSplits.length === 0) {
                 alert("Por favor, selecione ao menos um cliente/projeto com valor para o rateio.");
@@ -385,10 +440,13 @@ const TransactionFormDialog = ({
         }
 
         if (editingTransaction && onUpdate) {
-            onUpdate(editingTransaction.id, {
+            const updatePayload: Partial<Transaction> = {
                 ...baseSubmitData,
-                costSplits: isCostSplit ? formattedSplits : []
-            }, applyToAllInstallments);
+            };
+            if (shouldUpdateSplits) {
+                updatePayload.costSplits = isCostSplit ? formattedSplits : [];
+            }
+            onUpdate(editingTransaction.id, updatePayload, shouldUpdateSplits ? applyToAllInstallments : false);
         } else if (type === 'transfer') {
             const transferOut = {
                 ...baseSubmitData,
@@ -887,17 +945,39 @@ const TransactionFormDialog = ({
                                 <Switch
                                     checked={isCostSplit}
                                     onCheckedChange={(checked) => {
+                                        setCostSplitsDirty(true);
                                         setIsCostSplit(checked);
                                         if (checked) {
                                             setCostSplits([
                                                 { client: "", amount: form.amount || "", description: "Rateio 1", color: "🔴" },
                                                 { client: "", amount: "", description: "Rateio 2", color: "🟢" }
                                             ]);
+                                        } else if (hadOriginalCostSplits) {
+                                            setApplyToAllInstallments(false);
                                         }
                                     }}
                                     className="data-[state=checked]:bg-emerald-500"
                                 />
                             </div>
+
+                            {!isCostSplit && hadOriginalCostSplits && costSplitsDirty && installmentInfo && (
+                                <div className="mt-3 flex items-center justify-between p-3 rounded-xl bg-amber-500/10 border border-amber-500/30">
+                                    <div className="space-y-0.5 pr-2">
+                                        <div className="text-xs font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+                                            <Layers className="h-3.5 w-3.5 text-amber-500" />
+                                            Remover rateio de todas as {installmentInfo.total} parcelas?
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground">
+                                            Desativado por segurança para não apagar o rateio das outras parcelas por engano.
+                                        </p>
+                                    </div>
+                                    <Switch
+                                        checked={applyToAllInstallments}
+                                        onCheckedChange={setApplyToAllInstallments}
+                                        className="data-[state=checked]:bg-amber-600"
+                                    />
+                                </div>
+                            )}
 
                             {isCostSplit && (
                                 <div className="mt-4 pt-3 border-t border-border/50 space-y-3">
@@ -923,7 +1003,10 @@ const TransactionFormDialog = ({
                                         totalInvoiceAmount={Number(form.amount) || 0}
                                         serviceOrders={serviceOrders}
                                         costSplits={costSplits}
-                                        onChange={(updatedSplits) => setCostSplits(updatedSplits)}
+                                        onChange={(updatedSplits) => {
+                                            setCostSplitsDirty(true);
+                                            setCostSplits(updatedSplits);
+                                        }}
                                     />
                                 </div>
                             )}

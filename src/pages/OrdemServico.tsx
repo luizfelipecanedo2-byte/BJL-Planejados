@@ -311,9 +311,26 @@ const OrdemServico = () => {
                     }
                 }
 
-                const [{ data: logsData }, { data: allocData }, { data: manualExpData }] = await Promise.all([
+                let allocData: any[] = [];
+                let allocFrom = 0;
+                let allocHasMore = true;
+                while (allocHasMore) {
+                    const { data: allocBatch, error: allocErr } = await supabase
+                        .from('transaction_allocations')
+                        .select('*')
+                        .range(allocFrom, allocFrom + pageSize - 1);
+                    if (allocErr) break;
+                    if (allocBatch && allocBatch.length > 0) {
+                        allocData = allocData.concat(allocBatch);
+                        allocFrom += pageSize;
+                        if (allocBatch.length < pageSize) allocHasMore = false;
+                    } else {
+                        allocHasMore = false;
+                    }
+                }
+
+                const [{ data: logsData }, { data: manualExpData }] = await Promise.all([
                     supabase.from('service_order_labor_logs').select('*'),
-                    supabase.from('transaction_allocations').select('*'),
                     supabase.from('service_expenses').select('*')
                 ]);
 
@@ -362,11 +379,19 @@ const OrdemServico = () => {
                         if (!ticketClean || ticketClean === 's/n') return false;
                         const matchesOS = t.order_service && norm(t.order_service).includes(ticketClean);
                         const matchesService = t.service && norm(t.service).includes(ticketClean);
-                        const matchesDesc = t.description && norm(t.description).includes(ticketClean);
+
+                        const descText = t.description || '';
+                        const hasMultiTargetBracket = /\[[^\]]*\/[^\]]*\]/.test(descText);
+                        const descOsTokens = new Set(
+                            Array.from(descText.matchAll(/\bos[-\s#]*(\d+(?:-\d+)?)\b/gi)).map(m => m[1].replace(/^0+(?=\d)/, ""))
+                        );
+                        const isMultiTargetDesc = !matchesOS && !matchesService && (hasMultiTargetBracket || descOsTokens.size > 1);
+                        const matchesDesc = !isMultiTargetDesc && descText && norm(descText).includes(ticketClean);
+
                         const hasOtherExplicitOS =
                             (t.order_service && /\bos[-\s#]*\d+/i.test(t.order_service)) ||
                             (t.service && /\bos[-\s#]*\d+/i.test(t.service)) ||
-                            (t.description && /\bos[-\s#]*\d+/i.test(t.description));
+                            (descText && /\bos[-\s#]*\d+/i.test(descText));
                         const matchesContact = !hasOtherExplicitOS && t.contact && clientClean && norm(t.contact) === clientClean;
                         return matchesOS || matchesService || matchesDesc || (matchesContact && t.category === "Despesa com Serviço");
                     });
