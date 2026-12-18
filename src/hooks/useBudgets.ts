@@ -39,6 +39,7 @@ export interface Budget {
     priority_level?: 'baixa' | 'normal' | 'alta' | 'urgente';
     production_notes?: string;
     production_date?: string;
+    sale_id?: string | null;
 }
 
 export function useBudgets() {
@@ -307,8 +308,8 @@ export function useBudgets() {
             let budgetData, budgetError;
 
             const budgetFields: any = {
-                client_name: budget.client_name,
-                project_name: budget.project_name,
+                client_name: (budget.client_name || "").trim(),
+                project_name: (budget.project_name || "").trim() || "Móveis Planejados",
                 days_estimated: budget.days_estimated || 1,
                 markup_factor: budget.markup_factor || 1,
                 card_fee_percent: budget.card_fee_percent !== undefined ? budget.card_fee_percent : 18,
@@ -361,18 +362,20 @@ export function useBudgets() {
                 budget_id: budgetData.id
             }));
 
-            const { error: itemsError } = await supabase
-                .from('budget_items')
-                .insert(itemsWithId);
+            if (itemsWithId.length > 0) {
+                const { error: itemsError } = await supabase
+                    .from('budget_items')
+                    .insert(itemsWithId);
 
-            if (itemsError) throw itemsError;
+                if (itemsError) throw itemsError;
+            }
 
             toast.success(budget.id ? "Orçamento atualizado!" : "Orçamento salvo com sucesso!");
             
             // Sync to CRM
             await syncBudgetToSale({ ...budgetData, sale_id: budget.sale_id });
 
-            queryClient.invalidateQueries({ queryKey: ["budgets"] });
+            await queryClient.invalidateQueries({ queryKey: ["budgets"] });
             queryClient.invalidateQueries({ queryKey: ["sales"] });
             return budgetData;
         } catch (error: any) {

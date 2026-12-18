@@ -78,6 +78,7 @@ const Orcamento = () => {
     const [mergeProjectName, setMergeProjectName] = useState("");
     const [deleteOriginalsAfterMerge, setDeleteOriginalsAfterMerge] = useState(false);
     const [isMerging, setIsMerging] = useState(false);
+    const [isSavingBudget, setIsSavingBudget] = useState(false);
 
     const toggleBudgetFolder = (budgetId: string) => {
         setExpandedBudgetFolders(prev =>
@@ -115,17 +116,26 @@ const Orcamento = () => {
         return [];
     };
 
-    const budgetNumberMap = useMemo(() => {
-        const isUnifiedCandidate = (b: any) => {
-            if (extractChildIdsFromNotes(b.notes).length > 0) return true;
-            const projUpper = (b.project_name || "").trim().toUpperCase();
-            if (projUpper.startsWith("PROJETO COMPLETO")) return true;
-            const ambs = extractAmbientesFromNotes(b.notes);
-            if (ambs.length > 1 && projUpper.includes("+")) return true;
-            return false;
-        };
+    const isUnifiedBudgetCandidate = (b: any) => {
+        if (extractChildIdsFromNotes(b.notes).length > 0) return true;
+        const projUpper = (b.project_name || "").trim().toUpperCase();
+        const ambs = extractAmbientesFromNotes(b.notes);
+        if (projUpper.startsWith("PROJETO COMPLETO") && (ambs.length > 0 || projUpper.includes("+"))) return true;
+        if (ambs.length > 1 && projUpper.includes("+") && !projUpper.startsWith("ORÇAMENTO:")) return true;
+        return false;
+    };
 
-        const parentCandidates = budgets.filter(b => isUnifiedCandidate(b));
+    const canAutoLinkLegacyChildToFolder = (parent: any, child: any) => {
+        const parentTime = parent?.created_at ? new Date(parent.created_at).getTime() : 0;
+        const childTime = child?.created_at ? new Date(child.created_at).getTime() : 0;
+        // Pastas antigas sem BJL_CHILD_IDS foram criadas DEPOIS dos orçamentos individuais.
+        // Nunca engolir orçamentos novos criados dias/meses após a pasta antiga!
+        if (parentTime > 0 && childTime > parentTime + 60 * 1000) return false;
+        return true;
+    };
+
+    const budgetNumberMap = useMemo(() => {
+        const parentCandidates = budgets.filter(b => isUnifiedBudgetCandidate(b));
         const consumedChildIds = new Set<string>();
         const childToParentId = new Map<string, string>();
 
@@ -144,6 +154,7 @@ const Orcamento = () => {
 
         parentCandidates.forEach(parent => {
             if (Array.from(childToParentId.values()).includes(parent.id)) return;
+            if (extractChildIdsFromNotes(parent.notes).length > 0) return;
             const parentClient = (parent.client_name || "").split('+')[0].trim().toUpperCase();
             const parentProjUpper = (parent.project_name || "").toUpperCase();
             const ambDescs = extractAmbientesFromNotes(parent.notes)
@@ -152,8 +163,9 @@ const Orcamento = () => {
 
             const matched = budgets.filter(c => {
                 if (c.id === parent.id) return false;
-                if (isUnifiedCandidate(c)) return false;
+                if (isUnifiedBudgetCandidate(c)) return false;
                 if (consumedChildIds.has(c.id)) return false;
+                if (!canAutoLinkLegacyChildToFolder(parent, c)) return false;
                 const cClient = (c.client_name || "").split('+')[0].trim().toUpperCase();
                 if (cClient !== parentClient) return false;
                 const cProj = (c.project_name || "").trim().toUpperCase();
@@ -458,16 +470,7 @@ const Orcamento = () => {
 
     // Organiza orçamentos unificados como "Pastas" contendo os orçamentos individuais e materiais somados
     const organizedBudgetsByYear = useMemo(() => {
-        const isUnifiedCandidate = (b: any) => {
-            if (extractChildIdsFromNotes(b.notes).length > 0) return true;
-            const projUpper = (b.project_name || "").trim().toUpperCase();
-            if (projUpper.startsWith("PROJETO COMPLETO")) return true;
-            const ambs = extractAmbientesFromNotes(b.notes);
-            if (ambs.length > 1 && projUpper.includes("+")) return true;
-            return false;
-        };
-
-        const parentCandidates = filteredBudgetsByYear.filter(b => isUnifiedCandidate(b));
+        const parentCandidates = filteredBudgetsByYear.filter(b => isUnifiedBudgetCandidate(b));
         const consumedChildIds = new Set<string>();
         const childrenByParentId = new Map<string, any[]>();
 
@@ -485,9 +488,10 @@ const Orcamento = () => {
             }
         });
 
-        // 2º passo: Vincular automaticamente orçamentos "PROJETO COMPLETO:" já existentes do mesmo cliente
+        // 2º passo: Vincular automaticamente orçamentos legados "PROJETO COMPLETO:" criados junto/após seus filhos
         parentCandidates.forEach(parent => {
             if (childrenByParentId.has(parent.id)) return;
+            if (extractChildIdsFromNotes(parent.notes).length > 0) return;
             const parentClient = (parent.client_name || "").split('+')[0].trim().toUpperCase();
             const parentProjUpper = (parent.project_name || "").toUpperCase();
             const ambDescs = extractAmbientesFromNotes(parent.notes)
@@ -496,8 +500,9 @@ const Orcamento = () => {
 
             const matched = filteredBudgetsByYear.filter(c => {
                 if (c.id === parent.id) return false;
-                if (isUnifiedCandidate(c)) return false;
+                if (isUnifiedBudgetCandidate(c)) return false;
                 if (consumedChildIds.has(c.id)) return false;
+                if (!canAutoLinkLegacyChildToFolder(parent, c)) return false;
                 const cClient = (c.client_name || "").split('+')[0].trim().toUpperCase();
                 if (cClient !== parentClient) return false;
 
@@ -523,7 +528,7 @@ const Orcamento = () => {
             .filter(b => !consumedChildIds.has(b.id))
             .map(b => {
                 const childBudgets = childrenByParentId.get(b.id) || [];
-                const isFolder = childBudgets.length > 0 || isUnifiedCandidate(b);
+                const isFolder = childBudgets.length > 0 || isUnifiedBudgetCandidate(b);
 
                 const approvedChildBudgets = childBudgets.filter((c: any) => c.status === 'aprovado');
                 const isPartiallyApproved = approvedChildBudgets.length > 0 && approvedChildBudgets.length < childBudgets.length;
@@ -1029,15 +1034,23 @@ const Orcamento = () => {
 
         // Reset quantities to reflect the AI recommendation
         const resetQuantities: Record<string, number> = {};
+        const resetRawQuantities: Record<string, string> = {};
+        const nextSelectedIds: string[] = [];
 
         aiResult.items.forEach(item => {
             const material = allMaterials.find(m => m.id === item.id);
-            if (material) {
+            if (material && item.qty > 0) {
                 resetQuantities[item.id] = item.qty;
+                resetRawQuantities[item.id] = String(item.qty);
+                if (!nextSelectedIds.includes(item.id)) {
+                    nextSelectedIds.push(item.id);
+                }
             }
         });
 
         setQuantities(resetQuantities);
+        setRawQuantities(resetRawQuantities);
+        setSelectedMaterialIds(nextSelectedIds);
 
         // Also suggest production days
         if (aiResult.days_estimated > 0) {
@@ -1311,12 +1324,50 @@ const Orcamento = () => {
         setOpenCategories(Array.from(new Set(allCats)));
     }, [groupedBySupplier]);
 
+    const getEffectiveQuantity = (id: string): number => {
+        const numericQty = quantities[id];
+        if (typeof numericQty === "number" && numericQty > 0) return numericQty;
+        const raw = rawQuantities[id];
+        if (raw !== undefined && String(raw).trim() !== "") {
+            const parsed = parseFloat(String(raw).replace(",", "."));
+            if (!isNaN(parsed) && parsed > 0) return parsed;
+        }
+        return 0;
+    };
+
+    const activeSelectedMaterialIds = useMemo(() => {
+        const combined = new Set<string>(selectedMaterialIds);
+        Object.entries(quantities).forEach(([id, qty]) => {
+            if (qty > 0) combined.add(id);
+        });
+        Object.entries(rawQuantities).forEach(([id, raw]) => {
+            const parsed = parseFloat(String(raw || "").replace(",", "."));
+            if (!isNaN(parsed) && parsed > 0) combined.add(id);
+        });
+        return Array.from(combined);
+    }, [selectedMaterialIds, quantities, rawQuantities]);
+
+    const resetBudgetFormState = (clearDraft = false) => {
+        setEditingBudgetId(null);
+        setSelectedSaleId(null);
+        setFormData(getDefaultBudgetFormData());
+        setQuantities({});
+        setRawQuantities({});
+        setCustomPrices({});
+        setRawPrices({});
+        setSelectedMaterialIds([]);
+        setIsClientSuggestionsOpen(false);
+        if (clearDraft) {
+            localStorage.removeItem('orcamento_new_draft');
+        }
+    };
+
     const calculateTotals = useMemo(() => {
         const categoryTotals: Record<string, number> = {};
         let materialCost = 0;
         
-        selectedMaterialIds.forEach(id => {
-            const qty = quantities[id] || 0;
+        activeSelectedMaterialIds.forEach(id => {
+            const qty = getEffectiveQuantity(id);
             const material = allMaterials.find(m => m.id === id);
             if (material && qty > 0) {
                 const unitPrice = customPrices[id] !== undefined ? customPrices[id] : material.unit_price;
@@ -1335,19 +1386,22 @@ const Orcamento = () => {
         const card21Value = baseValue * (1 + ((formData.installment_fee_21 || 18) / 100));
 
         return { materialCost, fixedCost, totalCostPower, baseValue, cardValue: card10Value, card10Value, card21Value, categoryTotals };
-    }, [selectedMaterialIds, quantities, allMaterials, customPrices, formData.days_estimated, formData.daily_fixed_cost, formData.profit_margin, formData.commission, formData.tax, formData.installment_fee, formData.installment_fee_21]);
+    }, [activeSelectedMaterialIds, quantities, rawQuantities, allMaterials, customPrices, formData.days_estimated, formData.daily_fixed_cost, formData.profit_margin, formData.commission, formData.tax, formData.installment_fee, formData.installment_fee_21]);
 
     const handleSaveBudget = async () => {
-        if (!formData.client_name) {
+        if (isSavingBudget) return;
+
+        if (!formData.client_name?.trim()) {
             toast.error("Por favor, informe o nome do cliente");
             return;
         }
 
-        const budgetItems = selectedMaterialIds
+        const budgetItems = activeSelectedMaterialIds
             .map(id => {
-                const qty = quantities[id] || 0;
+                const qty = getEffectiveQuantity(id);
                 const material = allMaterials.find(m => m.id === id);
-                const unitPrice = customPrices[id] !== undefined ? customPrices[id] : (material?.unit_price || 0);
+                if (!material) return null;
+                const unitPrice = customPrices[id] !== undefined ? customPrices[id] : (material.unit_price || 0);
                 return {
                     material_id: id,
                     quantity: qty,
@@ -1355,66 +1409,81 @@ const Orcamento = () => {
                     total_price: unitPrice * qty
                 };
             })
-            .filter(item => item.quantity > 0);
+            .filter((item): item is { material_id: string; quantity: number; unit_price_at_time: number; total_price: number } => Boolean(item && item.quantity > 0));
 
         if (budgetItems.length === 0) {
             toast.error("Adicione quantidades a pelo menos um item");
             return;
         }
 
-        let savedNotes = formData.notes || "";
-        let childIdsTagToKeep = "";
-        if (editingBudgetId) {
-            const currentOrc = budgets.find(b => b.id === editingBudgetId);
-            if (currentOrc?.notes && currentOrc.notes.includes('<!--BJL_AMBIENTES:')) {
-                const match = currentOrc.notes.match(/<!--BJL_AMBIENTES:[\s\S]*?-->/);
-                if (match) {
-                    savedNotes = `${savedNotes.trim()}\n\n${match[0]}`;
+        setIsSavingBudget(true);
+        try {
+            let savedNotes = formData.notes || "";
+            let childIdsTagToKeep = "";
+            const currentOrc = editingBudgetId ? budgets.find(b => b.id === editingBudgetId) : null;
+            if (currentOrc) {
+                if (currentOrc.notes && currentOrc.notes.includes('<!--BJL_AMBIENTES:')) {
+                    const match = currentOrc.notes.match(/<!--BJL_AMBIENTES:[\s\S]*?-->/);
+                    if (match) {
+                        savedNotes = `${savedNotes.trim()}\n\n${match[0]}`;
+                    }
+                }
+                if (currentOrc.notes && currentOrc.notes.includes('<!--BJL_CHILD_IDS:')) {
+                    const childMatch = currentOrc.notes.match(/<!--BJL_CHILD_IDS:[\s\S]*?-->/);
+                    if (childMatch) {
+                        childIdsTagToKeep = childMatch[0];
+                    }
                 }
             }
-            if (currentOrc?.notes && currentOrc.notes.includes('<!--BJL_CHILD_IDS:')) {
-                const childMatch = currentOrc.notes.match(/<!--BJL_CHILD_IDS:[\s\S]*?-->/);
-                if (childMatch) {
-                    childIdsTagToKeep = childMatch[0];
-                }
+
+            const cardFeesTag = `<!--BJL_CARD_FEES:${JSON.stringify({ fee10: formData.installment_fee, fee21: formData.installment_fee_21 || 18 })}-->`;
+            savedNotes = `${savedNotes.replace(/<!--BJL_CARD_FEES:[\s\S]*?-->/g, '').replace(/<!--BJL_CHILD_IDS:[\s\S]*?-->/g, '').trim()}\n\n${cardFeesTag}${childIdsTagToKeep ? `\n\n${childIdsTagToKeep}` : ''}`;
+
+            const cleanedProjectName = (formData.project_name || "")
+                .replace(/^(?:Orçamento:\s*)+/i, "")
+                .trim() || "Móveis Planejados";
+
+            const budgetData: any = {
+                client_name: formData.client_name.trim(),
+                project_name: cleanedProjectName,
+                days_estimated: formData.days_estimated,
+                markup_factor: (formData.profit_margin + formData.commission + formData.tax) / 100 + 1,
+                card_fee_percent: formData.installment_fee,
+                card_fee_percent_10: formData.installment_fee,
+                card_fee_percent_21: formData.installment_fee_21 || 18,
+                total_cost: calculateTotals.totalCostPower,
+                total_value: calculateTotals.baseValue,
+                notes: savedNotes,
+                status: currentOrc?.status || 'em_elaboracao',
+                sale_id: selectedSaleId,
+            };
+
+            const wasNewBudget = !editingBudgetId;
+            if (editingBudgetId) {
+                budgetData.id = editingBudgetId;
             }
-        }
 
-        const cardFeesTag = `<!--BJL_CARD_FEES:${JSON.stringify({ fee10: formData.installment_fee, fee21: formData.installment_fee_21 || 18 })}-->`;
-        savedNotes = `${savedNotes.replace(/<!--BJL_CARD_FEES:[\s\S]*?-->/g, '').replace(/<!--BJL_CHILD_IDS:[\s\S]*?-->/g, '').trim()}\n\n${cardFeesTag}${childIdsTagToKeep ? `\n\n${childIdsTagToKeep}` : ''}`;
+            const saved = await saveBudget(budgetData, budgetItems);
 
-        const budgetData: any = {
-            client_name: formData.client_name,
-            project_name: formData.project_name,
-            days_estimated: formData.days_estimated,
-            markup_factor: (formData.profit_margin + formData.commission + formData.tax) / 100 + 1,
-            card_fee_percent: formData.installment_fee,
-            card_fee_percent_10: formData.installment_fee,
-            card_fee_percent_21: formData.installment_fee_21 || 18,
-            total_cost: calculateTotals.totalCostPower,
-            total_value: calculateTotals.baseValue,
-            notes: savedNotes,
-            status: 'em_elaboracao',
-            sale_id: selectedSaleId,
-        };
-
-        if (editingBudgetId) {
-            budgetData.id = editingBudgetId;
-        }
-
-        const success = await saveBudget(budgetData, budgetItems);
-
-        if (success) {
-            setIsDialogOpen(false);
-            setEditingBudgetId(null);
-            setSelectedSaleId(null);
-            setFormData(getDefaultBudgetFormData());
-            setQuantities({});
-            setRawQuantities({});
-            setCustomPrices({});
-            setRawPrices({});
-            setSelectedMaterialIds([]);
-            localStorage.removeItem('orcamento_new_draft');
+            if (saved) {
+                if (wasNewBudget) {
+                    setActiveTab("orcamentos");
+                    const savedYear = saved.created_at
+                        ? new Date(saved.created_at).getFullYear().toString()
+                        : new Date().getFullYear().toString();
+                    setSelectedYear(savedYear);
+                    if (followUpFilter === 'aprovado' || followUpFilter === 'followup_due') {
+                        setFollowUpFilter('all');
+                    }
+                    if (searchTerm.trim() && !budgetData.client_name.toLowerCase().includes(searchTerm.toLowerCase().trim()) && !cleanedProjectName.toLowerCase().includes(searchTerm.toLowerCase().trim())) {
+                        setSearchTerm("");
+                    }
+                }
+                setIsDialogOpen(false);
+                resetBudgetFormState(true);
+            }
+        } finally {
+            setIsSavingBudget(false);
         }
     };
 
@@ -1471,17 +1540,34 @@ const Orcamento = () => {
     // Auto-save & restore unsubmitted draft for new budgets
     useEffect(() => {
         if (isDialogOpen && !editingBudgetId) {
+            // Não sobrescrever se o modal já foi aberto pré-preenchido via CRM ou Medição Tablet
+            if (formData.client_name || Object.keys(quantities).length > 0 || selectedMaterialIds.length > 0) {
+                return;
+            }
             const draft = localStorage.getItem('orcamento_new_draft');
             if (draft) {
                 try {
                     const parsed = JSON.parse(draft);
-                    if (parsed && (parsed.formData?.client_name || (parsed.selectedMaterialIds && parsed.selectedMaterialIds.length > 0))) {
-                        setFormData(parsed.formData || formData);
-                        setQuantities(parsed.quantities || {});
-                        setRawQuantities(parsed.rawQuantities || {});
+                    const restoredQuantities: Record<string, number> = { ...(parsed?.quantities || {}) };
+                    const restoredRawQuantities: Record<string, string> = { ...(parsed?.rawQuantities || {}) };
+                    Object.entries(restoredRawQuantities).forEach(([id, rawVal]) => {
+                        if (!restoredQuantities[id]) {
+                            const num = parseFloat(String(rawVal || "").replace(",", "."));
+                            if (!isNaN(num) && num > 0) restoredQuantities[id] = num;
+                        }
+                    });
+                    const restoredIds = Array.from(new Set([
+                        ...(Array.isArray(parsed?.selectedMaterialIds) ? parsed.selectedMaterialIds : []),
+                        ...Object.entries(restoredQuantities).filter(([, q]) => q > 0).map(([id]) => id),
+                    ]));
+
+                    if (parsed && (parsed.formData?.client_name || restoredIds.length > 0)) {
+                        setFormData({ ...getDefaultBudgetFormData(), ...(parsed.formData || {}) });
+                        setQuantities(restoredQuantities);
+                        setRawQuantities(restoredRawQuantities);
                         setCustomPrices(parsed.customPrices || {});
                         setRawPrices(parsed.rawPrices || {});
-                        setSelectedMaterialIds(parsed.selectedMaterialIds || []);
+                        setSelectedMaterialIds(restoredIds);
                     }
                 } catch (e) {
                     console.error("Error restoring budget draft", e);
@@ -1492,26 +1578,26 @@ const Orcamento = () => {
 
     useEffect(() => {
         if (isDialogOpen && !editingBudgetId) {
+            const hasContent = Boolean(
+                formData.client_name?.trim() ||
+                formData.project_name?.trim() ||
+                activeSelectedMaterialIds.length > 0
+            );
+            if (!hasContent) return;
             const draftData = {
                 formData,
                 quantities,
                 rawQuantities,
                 customPrices,
                 rawPrices,
-                selectedMaterialIds
+                selectedMaterialIds: activeSelectedMaterialIds
             };
             localStorage.setItem('orcamento_new_draft', JSON.stringify(draftData));
         }
-    }, [isDialogOpen, editingBudgetId, formData, quantities, rawQuantities, customPrices, rawPrices, selectedMaterialIds]);
+    }, [isDialogOpen, editingBudgetId, formData, quantities, rawQuantities, customPrices, rawPrices, activeSelectedMaterialIds]);
 
     const handleDiscardDraft = () => {
-        localStorage.removeItem('orcamento_new_draft');
-        setFormData(getDefaultBudgetFormData());
-        setQuantities({});
-        setRawQuantities({});
-        setCustomPrices({});
-        setRawPrices({});
-        setSelectedMaterialIds([]);
+        resetBudgetFormState(true);
         setIsDialogOpen(false);
     };
 
@@ -1787,10 +1873,7 @@ const Orcamento = () => {
 
                         <Button
                             onClick={() => {
-                                setEditingBudgetId(null);
-                                setFormData(getDefaultBudgetFormData());
-                                setQuantities({});
-                                setCustomPrices({});
+                                resetBudgetFormState(false);
                                 setIsDialogOpen(true);
                             }}
                             className="h-11 px-7 rounded-2xl bg-primary text-primary-foreground font-black uppercase tracking-widest text-xs shadow-[0_0_30px_rgba(var(--primary),0.3)] hover:shadow-[0_0_50px_rgba(var(--primary),0.5)] transition-all group hover:scale-105 active:scale-95"
@@ -1805,10 +1888,7 @@ const Orcamento = () => {
             <Dialog open={isDialogOpen} onOpenChange={(open) => {
                 setIsDialogOpen(open);
                 if (!open) {
-                    setEditingBudgetId(null);
-                    setFormData(getDefaultBudgetFormData());
-                    setQuantities({});
-                    setCustomPrices({});
+                    resetBudgetFormState(false);
                 }
             }}>
                         <DialogContent className="w-[98vw] sm:w-[95vw] sm:max-w-[1350px] max-w-[1350px] h-[95vh] sm:h-[92vh] max-h-[95vh] sm:max-h-[92vh] border-none shadow-2xl rounded-2xl sm:rounded-[2.5rem] overflow-hidden p-0 flex flex-col">
@@ -2019,17 +2099,17 @@ const Orcamento = () => {
 
                             <div className="flex-1 overflow-y-auto min-h-0 bg-card p-4 sm:p-8 custom-scrollbar">
                                 <div className="space-y-6">
-                                        {selectedMaterialIds.length > 0 && (
+                                        {activeSelectedMaterialIds.length > 0 && (
                                             <div className="mb-8 p-6 bg-primary/5 border-2 border-primary/20 rounded-[2rem] shadow-sm animate-in fade-in slide-in-from-top-4 duration-500">
                                                 <div className="flex items-center gap-3 mb-6">
                                                     <div className="h-2 w-2 bg-primary rounded-full animate-pulse" />
                                                     <h4 className="font-black uppercase text-sm tracking-widest text-primary">Preenchimento (Itens do Projeto)</h4>
                                                 </div>
                                                 <div className="space-y-3">
-                                                    {selectedMaterialIds.map((id) => {
+                                                    {activeSelectedMaterialIds.map((id) => {
                                                         const item = allMaterials.find(m => m.id === id);
                                                         if (!item) return null;
-                                                        const qtyNum = quantities[id] || 0;
+                                                        const qtyNum = getEffectiveQuantity(id);
                                                         const qtyStr = rawQuantities[id] !== undefined ? rawQuantities[id] : (qtyNum ? String(qtyNum) : "");
                                                         const currentPrice = customPrices[id] !== undefined ? customPrices[id] : item.unit_price;
                                                         const priceStr = rawPrices[id] !== undefined ? rawPrices[id] : String(currentPrice);
@@ -2187,7 +2267,7 @@ const Orcamento = () => {
                                                     );
                                                     if (filteredCategories.length === 0) return null;
 
-                                                    const supplierSelectedCount = filteredCategories.flatMap(([_, items]) => items).filter(m => quantities[m.id] > 0).length;
+                                                    const supplierSelectedCount = filteredCategories.flatMap(([_, items]) => items).filter(m => getEffectiveQuantity(m.id) > 0).length;
                                                     const supplierTotalCount = filteredCategories.flatMap(([_, items]) => items).length;
 
                                                     return (
@@ -2234,7 +2314,7 @@ const Orcamento = () => {
                                                                 className="space-y-3"
                                                             >
                                                                 {filteredCategories.map(([category, items]) => {
-                                                                    const catSelectedCount = items.filter(m => quantities[m.id] > 0).length;
+                                                                    const catSelectedCount = items.filter(m => getEffectiveQuantity(m.id) > 0).length;
 
                                                                     return (
                                                                         <AccordionItem key={`${supplier}-${category}`} value={category} className="border border-white/5 rounded-2xl px-4 sm:px-5 bg-white/5 shadow-sm overflow-hidden border-b-0">
@@ -2254,11 +2334,11 @@ const Orcamento = () => {
                                                                             <AccordionContent className="pb-4 border-none">
                                                                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2 sm:gap-2.5">
                                                                                     {items.map(item => {
-                                                                                        const qtyNum = quantities[item.id] || 0;
+                                                                                        const qtyNum = getEffectiveQuantity(item.id);
                                                                                         const qtyStr = rawQuantities[item.id] !== undefined ? rawQuantities[item.id] : (qtyNum ? String(qtyNum) : "");
                                                                                         const currentPrice = customPrices[item.id] !== undefined ? customPrices[item.id] : item.unit_price;
                                                                                         const priceStr = rawPrices[item.id] !== undefined ? rawPrices[item.id] : String(currentPrice);
-                                                                                        const isSelected = (selectedMaterialIds ? selectedMaterialIds.includes(item.id) : quantities[item.id] > 0) || quantities[item.id] > 0;
+                                                                                        const isSelected = activeSelectedMaterialIds.includes(item.id) || qtyNum > 0;
                                                                                         return (
                                                                                             <div key={item.id} className={cn(
                                                                                                 "flex items-center justify-between p-2.5 sm:p-3 rounded-xl transition-all group border",
@@ -2411,13 +2491,13 @@ const Orcamento = () => {
                                 <div className="flex items-center gap-2 sm:gap-3 text-slate-500 dark:text-slate-400 self-start sm:self-auto">
                                     <Package className="h-4 w-4 sm:h-5 sm:w-5" />
                                     <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-widest">
-                                        {Object.values(quantities).filter(q => q > 0).length} itens selecionados
+                                        {activeSelectedMaterialIds.filter(id => getEffectiveQuantity(id) > 0).length} itens selecionados
                                     </span>
                                 </div>
                                 <div className="flex gap-2 w-full sm:w-auto">
-                                    <Button variant="ghost" onClick={() => setIsDialogOpen(false)} className="flex-1 sm:flex-none h-11 sm:h-14 px-3 sm:px-8 font-black uppercase tracking-widest text-[10px] rounded-xl sm:rounded-2xl text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/5">Descartar</Button>
-                                    <Button onClick={handleSaveBudget} className="flex-[2] sm:flex-none h-11 sm:h-14 px-4 sm:px-10 bg-primary font-black uppercase tracking-widest text-[10px] sm:text-xs rounded-xl sm:rounded-2xl shadow-2xl shadow-primary/20 group">
-                                        Finalizar e Salvar
+                                    <Button variant="ghost" onClick={handleDiscardDraft} disabled={isSavingBudget} className="flex-1 sm:flex-none h-11 sm:h-14 px-3 sm:px-8 font-black uppercase tracking-widest text-[10px] rounded-xl sm:rounded-2xl text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/5">Descartar</Button>
+                                    <Button onClick={handleSaveBudget} disabled={isSavingBudget} className="flex-[2] sm:flex-none h-11 sm:h-14 px-4 sm:px-10 bg-primary font-black uppercase tracking-widest text-[10px] sm:text-xs rounded-xl sm:rounded-2xl shadow-2xl shadow-primary/20 group">
+                                        {isSavingBudget ? "Salvando..." : "Finalizar e Salvar"}
                                         <ChevronRight className="h-4 w-4 ml-1 sm:ml-2 group-hover:translate-x-1 transition-transform" />
                                     </Button>
                                 </div>
