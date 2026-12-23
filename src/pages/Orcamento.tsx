@@ -1,5 +1,5 @@
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useBudgets, Material } from "@/hooks/useBudgets";
+import { useBudgets, Material, DeletedMaterialMeta } from "@/hooks/useBudgets";
 import { useSales } from "@/hooks/useSales";
 import { formatDate, getLocalDateISO } from "@/lib/salesUtils";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -40,8 +40,23 @@ const analysisSteps = [
     "Ajustando suprimentos e estimando dias de produção..."
 ];
 
+interface DeletedCatalogItemUndo {
+    uid: string;
+    material: Material;
+    deletedAt: number;
+    expiresAt: number;
+    wasSelected: boolean;
+    previousQty?: number;
+    previousRawQty?: string;
+    previousCustomPrice?: number;
+    previousRawPrice?: string;
+    meta?: DeletedMaterialMeta;
+}
+
+const CATALOG_UNDO_DURATION_MS = 16000; // 16s totais (exibe 15s completos de contagem regressiva para retorno)
+
 const Orcamento = () => {
-    const { materials: allMaterials, budgets, loading, updateMaterial, addMaterial, deleteMaterial, deleteBudget, saveBudget, refreshBudgets, convertToWeeklyOrders, cancelBudgetApproval } = useBudgets();
+    const { materials: allMaterials, budgets, loading, updateMaterial, addMaterial, deleteMaterial, permanentlyDeleteMaterial, restoreDeletedMaterial, deleteBudget, saveBudget, refreshBudgets, convertToWeeklyOrders, cancelBudgetApproval } = useBudgets();
     const { sales } = useSales();
 
     const closedDateByBudgetId = useMemo(() => {
@@ -1011,6 +1026,121 @@ const Orcamento = () => {
         unit_price: 0
     });
 
+    // Fila de Retorno (15+ segundos) para exclusão permanente de itens no Ajustar Orçamento
+    const [deletedCatalogUndoQueue, setDeletedCatalogUndoQueue] = useState<DeletedCatalogItemUndo[]>([]);
+    const [undoClockNow, setUndoClockNow] = useState<number>(() => Date.now());
+    const [isRestoringCatalogItem, setIsRestoringCatalogItem] = useState<boolean>(false);
+    const pendingDeletePromisesRef = useRef<Map<string, Promise<{ ok: boolean; meta: DeletedMaterialMeta }>>>(new Map());
+
+    useEffect(() => {
+        if (deletedCatalogUndoQueue.length === 0) return;
+        const interval = setInterval(() => {
+            const now = Date.now();
+            setUndoClockNow(now);
+            setDeletedCatalogUndoQueue((prev) => {
+                const active = prev.filter((entry) => entry.expiresAt > now);
+                if (active.length !== prev.length) {
+                    prev.forEach((entry) => {
+                        if (entry.expiresAt <= now) {
+                            pendingDeletePromisesRef.current.delete(entry.uid);
+                        }
+                    });
+                }
+                return active;
+            });
+        }, 250);
+        return () => clearInterval(interval);
+    }, [deletedCatalogUndoQueue.length]);
+
+    const handlePermanentDeleteCatalogItem = (e: React.MouseEvent, item: Material) => {
+        e.stopPropagation();
+        e.preventDefault();
+
+        const rawParsedQty = parseFloat(String(rawQuantities[item.id] || "").replace(",", ".")) || 0;
+        const wasSelected =
+            selectedMaterialIds.includes(item.id) || (quantities[item.id] || 0) > 0 || rawParsedQty > 0;
+        const previousQty = quantities[item.id];
+        const previousRawQty = rawQuantities[item.id];
+        const previousCustomPrice = customPrices[item.id];
+        const previousRawPrice = rawPrices[item.id];
+
+        if (wasSelected) {
+            handleRemoveMaterial(item.id);
+        }
+
+        const now = Date.now();
+        const uid = `${item.id}-${now}`;
+        const undoEntry: DeletedCatalogItemUndo = {
+            uid,
+            material: item,
+            deletedAt: now,
+            expiresAt: now + CATALOG_UNDO_DURATION_MS,
+            wasSelected,
+            previousQty,
+            previousRawQty,
+            previousCustomPrice,
+            previousRawPrice,
+        };
+
+        setUndoClockNow(now);
+        setDeletedCatalogUndoQueue((prev) => [undoEntry, ...prev]);
+
+        const deletePromise = permanentlyDeleteMaterial(item, { silent: true });
+        pendingDeletePromisesRef.current.set(uid, deletePromise);
+
+        deletePromise.then((res) => {
+            setDeletedCatalogUndoQueue((prev) =>
+                prev.map((entry) =>
+                    entry.uid === uid ? { ...entry, meta: res.meta } : entry
+                )
+            );
+        });
+    };
+
+    const handleUndoDeleteCatalogItem = async (targetUid?: string) => {
+        const entry = targetUid
+            ? deletedCatalogUndoQueue.find((x) => x.uid === targetUid)
+            : deletedCatalogUndoQueue[0];
+        if (!entry || isRestoringCatalogItem) return;
+
+        setIsRestoringCatalogItem(true);
+        setDeletedCatalogUndoQueue((prev) => prev.filter((x) => x.uid !== entry.uid));
+
+        try {
+            let resolvedMeta = entry.meta;
+            const pendingPromise = pendingDeletePromisesRef.current.get(entry.uid);
+            if (pendingPromise) {
+                const res = await pendingPromise;
+                resolvedMeta = res.meta;
+                pendingDeletePromisesRef.current.delete(entry.uid);
+            }
+
+            const restored = await restoreDeletedMaterial(entry.material, resolvedMeta);
+            if (restored) {
+                if (entry.wasSelected) {
+                    setSelectedMaterialIds((prev) =>
+                        prev.includes(entry.material.id) ? prev : [...prev, entry.material.id]
+                    );
+                    if (entry.previousQty !== undefined) {
+                        setQuantities((prev) => ({ ...prev, [entry.material.id]: entry.previousQty! }));
+                    }
+                    if (entry.previousRawQty !== undefined) {
+                        setRawQuantities((prev) => ({ ...prev, [entry.material.id]: entry.previousRawQty! }));
+                    }
+                    if (entry.previousCustomPrice !== undefined) {
+                        setCustomPrices((prev) => ({ ...prev, [entry.material.id]: entry.previousCustomPrice! }));
+                    }
+                    if (entry.previousRawPrice !== undefined) {
+                        setRawPrices((prev) => ({ ...prev, [entry.material.id]: entry.previousRawPrice! }));
+                    }
+                }
+                toast.success(`Item "${entry.material.name}" restaurado ao catálogo!`);
+            }
+        } finally {
+            setIsRestoringCatalogItem(false);
+        }
+    };
+
     // Cycle loading steps
     useEffect(() => {
         let interval: any;
@@ -1552,7 +1682,7 @@ const Orcamento = () => {
             project_name: budget.project_name,
             days_estimated: budget.days_estimated,
             daily_fixed_cost: 470,
-            profit_margin: (budget.markup_factor - 1) * 100 - 7,
+            profit_margin: Math.round(((budget.markup_factor - 1) * 100 - 7) * 100) / 100,
             commission: 3,
             tax: 4,
             installment_fee: resolvedFee10,
@@ -2384,7 +2514,7 @@ const Orcamento = () => {
                                                                                 </div>
                                                                             </AccordionTrigger>
                                                                             <AccordionContent className="pb-4 border-none">
-                                                                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2 sm:gap-2.5">
+                                                                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5 sm:gap-3 pt-2 pr-1.5">
                                                                                     {items.map(item => {
                                                                                         const qtyNum = getEffectiveQuantity(item.id);
                                                                                         const qtyStr = rawQuantities[item.id] !== undefined ? rawQuantities[item.id] : (qtyNum ? String(qtyNum) : "");
@@ -2393,11 +2523,20 @@ const Orcamento = () => {
                                                                                         const isSelected = activeSelectedMaterialIds.includes(item.id) || qtyNum > 0;
                                                                                         return (
                                                                                             <div key={item.id} className={cn(
-                                                                                                "flex items-center justify-between p-2.5 sm:p-3 rounded-xl transition-all group border",
+                                                                                                "relative flex items-center justify-between p-2.5 sm:p-3 pr-4 rounded-xl transition-all group border",
                                                                                                 isSelected 
                                                                                                     ? "bg-primary/15 border-primary/40 shadow-sm ring-1 ring-primary/20" 
                                                                                                     : "bg-white/[0.02] border-white/5 hover:bg-white/5 hover:border-white/10"
                                                                                             )}>
+                                                                                                <button
+                                                                                                    type="button"
+                                                                                                    onClick={(e) => handlePermanentDeleteCatalogItem(e, item)}
+                                                                                                    title={`Excluir "${item.name}" permanentemente`}
+                                                                                                    aria-label={`Excluir ${item.name} permanentemente`}
+                                                                                                    className="absolute -top-1.5 -right-1.5 z-10 h-5 w-5 rounded-full bg-zinc-900/95 border border-white/15 text-slate-400 hover:bg-rose-600 hover:text-white hover:border-rose-400 hover:scale-110 active:scale-95 flex items-center justify-center transition-all shadow-md"
+                                                                                                >
+                                                                                                    <X className="h-2.5 w-2.5 stroke-[2.75]" />
+                                                                                                </button>
                                                                                                 <div className="flex flex-col min-w-0 flex-1 mr-2">
                                                                                                     <span className="text-[11px] font-bold text-slate-200 uppercase tracking-tight truncate" title={item.name}>{item.name}</span>
                                                                                                     <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">{formatCurrency(currentPrice)} / {item.unit}</span>
@@ -2408,7 +2547,7 @@ const Orcamento = () => {
                                                                                                             <span className="text-[7px] font-black text-slate-400 uppercase">R$/Unid.</span>
                                                                                                             <Input
                                                                                                                 type="number"
-                                                                                                                className="w-18 sm:w-20 h-8 rounded-lg text-right font-black text-[10px] border-white/10 focus:bg-white/10 text-white bg-white/5 px-1.5"
+                                                                                                                className="w-16 sm:w-[72px] h-8 rounded-lg text-right font-black text-[10px] border-white/10 focus:bg-white/10 text-white bg-white/5 px-1.5"
                                                                                                                 value={priceStr}
                                                                                                                 onChange={(e) => handlePriceChange(item.id, e.target.value)}
                                                                                                             />
@@ -2416,17 +2555,17 @@ const Orcamento = () => {
                                                                                                     )}
                                                                                                     <div className="flex flex-col items-end">
                                                                                                         {isSelected && (
-                                                                                                            <span className="text-[7px] font-black text-slate-400 uppercase">Qtd</span>
+                                                                                                            <span className="text-[7px] font-black text-slate-400 uppercase mr-1">Qtd</span>
                                                                                                         )}
                                                                                                         <div className="flex items-center gap-1">
                                                                                                             <Input
                                                                                                                 type="number"
                                                                                                                 placeholder="0"
                                                                                                                 className={cn(
-                                                                                                                    "w-14 sm:w-16 h-8 rounded-lg text-center font-black text-xs transition-all",
+                                                                                                                    "h-8 rounded-lg text-center font-black text-xs transition-all",
                                                                                                                     isSelected 
-                                                                                                                        ? "bg-primary text-primary-foreground border-primary font-extrabold shadow-md" 
-                                                                                                                        : "bg-white/5 border-white/10 text-white focus:bg-white/10"
+                                                                                                                        ? "bg-primary text-primary-foreground border-primary font-extrabold shadow-md w-14" 
+                                                                                                                        : "bg-white/5 border-white/10 text-white focus:bg-white/10 w-14 sm:w-16"
                                                                                                                 )}
                                                                                                                 value={qtyStr}
                                                                                                                 onChange={(e) => handleQuantityChange(item.id, e.target.value)}
@@ -2538,6 +2677,76 @@ const Orcamento = () => {
                                     </div>
                                 </div>
                             </div>
+
+                            {deletedCatalogUndoQueue.length > 0 && (() => {
+                                const latestUndo = deletedCatalogUndoQueue[0];
+                                const remainingMs = Math.max(0, latestUndo.expiresAt - undoClockNow);
+                                const remainingSec = Math.min(15, Math.max(1, Math.ceil(remainingMs / 1000)));
+                                const progressPct = Math.min(100, Math.max(0, (remainingMs / CATALOG_UNDO_DURATION_MS) * 100));
+
+                                return (
+                                    <div className="shrink-0 bg-zinc-950/95 border-t border-amber-500/40 px-4 sm:px-6 py-2.5 relative overflow-hidden animate-in slide-in-from-bottom-2 duration-200">
+                                        <div className="flex flex-wrap items-center justify-between gap-3 relative z-10">
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                <div className="h-7 w-7 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center shrink-0">
+                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                        <span className="text-xs font-black uppercase text-white truncate">
+                                                            "{latestUndo.material.name}" excluído permanentemente
+                                                        </span>
+                                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-amber-500/20 text-amber-300 border border-amber-500/35">
+                                                            ⏱ {remainingSec}s para voltar
+                                                        </span>
+                                                        {deletedCatalogUndoQueue.length > 1 && (
+                                                            <span className="text-[10px] font-bold text-slate-400">
+                                                                (+{deletedCatalogUndoQueue.length - 1} na fila)
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <p className="text-[10px] text-slate-400">
+                                                        Excluiu sem querer? Clique no botão ao lado para restaurar o item ao catálogo.
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            <div className="flex items-center gap-2 shrink-0">
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    disabled={isRestoringCatalogItem}
+                                                    onClick={() => handleUndoDeleteCatalogItem(latestUndo.uid)}
+                                                    className="h-9 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black uppercase tracking-wider text-[11px] gap-1.5 shadow-lg shadow-amber-500/25"
+                                                >
+                                                    <RotateCcw className="h-3.5 w-3.5 stroke-[2.5]" />
+                                                    Voltar Item ({remainingSec}s)
+                                                </Button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setDeletedCatalogUndoQueue((prev) =>
+                                                            prev.filter((x) => x.uid !== latestUndo.uid)
+                                                        )
+                                                    }
+                                                    className="h-8 w-8 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 flex items-center justify-center transition-colors"
+                                                    title="Dispensar aviso"
+                                                >
+                                                    <X className="h-4 w-4" />
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        {/* Barra regressiva visual dos 15+ segundos */}
+                                        <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/5">
+                                            <div
+                                                className="h-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all duration-200 ease-linear"
+                                                style={{ width: `${progressPct}%` }}
+                                            />
+                                        </div>
+                                    </div>
+                                );
+                            })()}
 
                             <div className="p-3 sm:p-6 shrink-0 bg-slate-100 dark:bg-zinc-950/80 border-t border-slate-200 dark:border-white/5 flex flex-col sm:flex-row gap-2.5 sm:gap-4 justify-between items-center">
                                 <div className="flex items-center gap-2 sm:gap-3 text-slate-500 dark:text-slate-400 self-start sm:self-auto">
@@ -4213,6 +4422,49 @@ const Orcamento = () => {
                     context="follow_up"
                 />
             )}
+            {/* Botão Flutuante de Retorno (15s) caso o modal seja fechado logo após excluir um item */}
+            {!isDialogOpen && deletedCatalogUndoQueue.length > 0 && (() => {
+                const latestUndo = deletedCatalogUndoQueue[0];
+                const remainingMs = Math.max(0, latestUndo.expiresAt - undoClockNow);
+                const remainingSec = Math.min(15, Math.max(1, Math.ceil(remainingMs / 1000)));
+                const progressPct = Math.min(100, Math.max(0, (remainingMs / CATALOG_UNDO_DURATION_MS) * 100));
+
+                return (
+                    <div className="fixed bottom-6 right-6 z-[95] max-w-md bg-zinc-950/95 text-white border border-amber-500/50 rounded-2xl p-4 shadow-2xl backdrop-blur-xl overflow-hidden animate-in slide-in-from-bottom-5 duration-200">
+                        <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                    <span className="text-xs font-black uppercase text-white truncate">
+                                        "{latestUndo.material.name}" excluído
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-amber-500/20 text-amber-300 border border-amber-500/35 shrink-0">
+                                        {remainingSec}s
+                                    </span>
+                                </div>
+                                <p className="text-[10px] text-slate-400 mt-0.5">
+                                    Clique em Voltar para recuperar este item no catálogo.
+                                </p>
+                            </div>
+                            <Button
+                                type="button"
+                                size="sm"
+                                disabled={isRestoringCatalogItem}
+                                onClick={() => handleUndoDeleteCatalogItem(latestUndo.uid)}
+                                className="h-9 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black uppercase text-[11px] gap-1.5 shrink-0"
+                            >
+                                <RotateCcw className="h-3.5 w-3.5 stroke-[2.5]" />
+                                Voltar ({remainingSec}s)
+                            </Button>
+                        </div>
+                        <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/5">
+                            <div
+                                className="h-full bg-amber-500 transition-all duration-200 ease-linear"
+                                style={{ width: `${progressPct}%` }}
+                            />
+                        </div>
+                    </div>
+                );
+            })()}
         </div>
     );
 };

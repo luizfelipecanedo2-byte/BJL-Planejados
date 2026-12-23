@@ -12,6 +12,42 @@ export interface Material {
     unit_price: number;
 }
 
+export interface DeletedMaterialMeta {
+    unlinkedBudgetItemIds: string[];
+    usedFallbackHide: boolean;
+}
+
+const DELETED_MATERIALS_LOCAL_KEY = "bjl_permanently_deleted_materials_v1";
+const DELETED_MATERIALS_CLOUD_KEY = "permanently_deleted_budget_materials";
+
+const readLocalDeletedMaterialIds = (): string[] => {
+    if (typeof window === "undefined") return [];
+    try {
+        const raw = localStorage.getItem(DELETED_MATERIALS_LOCAL_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+    } catch {
+        return [];
+    }
+};
+
+const persistDeletedMaterialIds = async (ids: string[]) => {
+    const unique = Array.from(new Set(ids.filter(Boolean)));
+    if (typeof window !== "undefined") {
+        localStorage.setItem(DELETED_MATERIALS_LOCAL_KEY, JSON.stringify(unique));
+    }
+    try {
+        await supabase
+            .from("api_settings")
+            .upsert(
+                [{ key_name: DELETED_MATERIALS_CLOUD_KEY, key_value: JSON.stringify(unique) }],
+                { onConflict: "key_name" }
+            );
+    } catch (e) {
+        console.warn("Aviso ao sincronizar lista de materiais ocultos:", e);
+    }
+};
+
 export interface BudgetItem {
     id?: string;
     material_id: string;
@@ -46,19 +82,54 @@ export interface Budget {
 export function useBudgets() {
     const queryClient = useQueryClient();
 
-    // Fetch Materials using React Query
+    // Fetch Materials using React Query (filtrando itens excluídos permanentemente)
     const { data: materials = [], refetch: fetchMaterials } = useQuery<Material[]>({
         queryKey: ["materials"],
         queryFn: async () => {
-            const { data, error } = await supabase
-                .from('budget_materials')
-                .select('*')
-                .order('category', { ascending: true });
-            if (error) {
-                console.error("Error fetching materials:", error);
-                throw error;
+            const [matRes, cloudKeyVal] = await Promise.all([
+                supabase
+                    .from('budget_materials')
+                    .select('*')
+                    .order('category', { ascending: true }),
+                (async (): Promise<string | null> => {
+                    try {
+                        const { data } = await supabase
+                            .from('api_settings')
+                            .select('key_value')
+                            .eq('key_name', DELETED_MATERIALS_CLOUD_KEY)
+                            .maybeSingle();
+                        return data?.key_value || null;
+                    } catch {
+                        return null;
+                    }
+                })(),
+            ]);
+
+            if (matRes.error) {
+                console.error("Error fetching materials:", matRes.error);
+                throw matRes.error;
             }
-            return data || [];
+
+            let cloudHiddenIds: string[] = [];
+            if (cloudKeyVal) {
+                try {
+                    const parsed = JSON.parse(cloudKeyVal);
+                    if (Array.isArray(parsed)) cloudHiddenIds = parsed.filter(Boolean);
+                } catch {
+                    // ignore malformed json
+                }
+            }
+
+            const localHiddenIds = readLocalDeletedMaterialIds();
+            const mergedHidden = new Set<string>([...localHiddenIds, ...cloudHiddenIds]);
+            if (typeof window !== "undefined" && mergedHidden.size !== localHiddenIds.length) {
+                localStorage.setItem(
+                    DELETED_MATERIALS_LOCAL_KEY,
+                    JSON.stringify(Array.from(mergedHidden))
+                );
+            }
+
+            return (matRes.data || []).filter((m: Material) => !mergedHidden.has(m.id));
         },
         staleTime: 1000 * 60 * 5, // Cache for 5 minutes
     });
@@ -260,24 +331,165 @@ export function useBudgets() {
         }
     };
 
+    const permanentlyDeleteMaterial = async (
+        material: Material,
+        options?: { silent?: boolean }
+    ): Promise<{ ok: boolean; meta: DeletedMaterialMeta }> => {
+        // Atualização otimista instantânea (0ms) na interface
+        queryClient.setQueryData<Material[]>(["materials"], (old = []) =>
+            old.filter((m) => m.id !== material.id)
+        );
+
+        const { error } = await supabase
+            .from('budget_materials')
+            .delete()
+            .eq('id', material.id);
+
+        if (!error) {
+            if (!options?.silent) {
+                toast.success(`"${material.name}" excluído permanentemente`);
+            }
+            return {
+                ok: true,
+                meta: { unlinkedBudgetItemIds: [], usedFallbackHide: false },
+            };
+        }
+
+        // Caso o item já tenha sido usado em orçamentos antigos (FK 23503), preserva o nome histórico e desvincula para permitir exclusão permanente
+        if (error.code === '23503') {
+            try {
+                const { data: linkedItems } = await supabase
+                    .from('budget_items')
+                    .select('id, custom_description')
+                    .eq('material_id', material.id);
+
+                const unlinkedIds = (linkedItems || []).map((i: any) => i.id).filter(Boolean);
+                const missingDescIds = (linkedItems || [])
+                    .filter((i: any) => !i.custom_description)
+                    .map((i: any) => i.id)
+                    .filter(Boolean);
+
+                if (missingDescIds.length > 0) {
+                    await supabase
+                        .from('budget_items')
+                        .update({ custom_description: material.name })
+                        .in('id', missingDescIds);
+                }
+
+                const { error: unlinkErr } = await supabase
+                    .from('budget_items')
+                    .update({ material_id: null })
+                    .eq('material_id', material.id);
+
+                if (!unlinkErr) {
+                    const { error: retryErr } = await supabase
+                        .from('budget_materials')
+                        .delete()
+                        .eq('id', material.id);
+
+                    if (!retryErr) {
+                        if (!options?.silent) {
+                            toast.success(`"${material.name}" excluído permanentemente`);
+                        }
+                        return {
+                            ok: true,
+                            meta: { unlinkedBudgetItemIds: unlinkedIds, usedFallbackHide: false },
+                        };
+                    }
+                }
+            } catch (unlinkEx) {
+                console.warn("Aviso ao desvincular material antigo:", unlinkEx);
+            }
+        }
+
+        // Fallback definitivo (caso o banco bloqueie deleção física por constraint NOT NULL): oculta permanentemente na nuvem + local
+        const currentHidden = readLocalDeletedMaterialIds();
+        await persistDeletedMaterialIds([...currentHidden, material.id]);
+        if (!options?.silent) {
+            toast.success(`"${material.name}" removido permanentemente do catálogo`);
+        }
+        return {
+            ok: true,
+            meta: { unlinkedBudgetItemIds: [], usedFallbackHide: true },
+        };
+    };
+
+    const restoreDeletedMaterial = async (
+        material: Material,
+        meta?: DeletedMaterialMeta
+    ): Promise<boolean> => {
+        // Remove da lista de ocultos permanentes, se estiver lá
+        const currentHidden = readLocalDeletedMaterialIds();
+        if (currentHidden.includes(material.id) || meta?.usedFallbackHide) {
+            await persistDeletedMaterialIds(currentHidden.filter((id) => id !== material.id));
+        }
+
+        // Restaura instantaneamente (0ms) na interface
+        queryClient.setQueryData<Material[]>(["materials"], (old = []) => {
+            if (old.some((m) => m.id === material.id)) return old;
+            return [...old, material];
+        });
+
+        if (!meta?.usedFallbackHide) {
+            const payload: Record<string, any> = {
+                id: material.id,
+                name: material.name,
+                category: material.category,
+                unit: material.unit,
+                unit_price: material.unit_price,
+            };
+            if (material.supplier !== undefined && material.supplier !== null) {
+                payload.supplier = material.supplier;
+            }
+
+            const { error } = await supabase
+                .from('budget_materials')
+                .upsert([payload], { onConflict: 'id' });
+
+            if (error) {
+                const { supplier: _sup, ...withoutSupplier } = payload;
+                const { error: retryErr } = await supabase
+                    .from('budget_materials')
+                    .upsert([withoutSupplier], { onConflict: 'id' });
+
+                if (retryErr) {
+                    console.error("Erro ao restaurar material no banco:", retryErr);
+                    toast.error("Erro ao restaurar material: " + retryErr.message);
+                    queryClient.invalidateQueries({ queryKey: ["materials"] });
+                    return false;
+                }
+            }
+
+            if (meta?.unlinkedBudgetItemIds && meta.unlinkedBudgetItemIds.length > 0) {
+                await supabase
+                    .from('budget_items')
+                    .update({ material_id: material.id })
+                    .in('id', meta.unlinkedBudgetItemIds);
+            }
+        }
+
+        queryClient.invalidateQueries({ queryKey: ["materials"] });
+        return true;
+    };
+
     const deleteMaterial = async (id: string) => {
+        const found = materials.find((m) => m.id === id);
+        if (found) {
+            const res = await permanentlyDeleteMaterial(found);
+            return res.ok;
+        }
         const { error } = await supabase
             .from('budget_materials')
             .delete()
             .eq('id', id);
 
         if (error) {
-            if (error.code === '23503') {
-                toast.error("Este item não pode ser excluído pois está sendo usado em orçamentos.");
-            } else {
-                toast.error("Erro ao excluir material: " + error.message);
-            }
-            return false;
-        } else {
-            queryClient.invalidateQueries({ queryKey: ["materials"] });
-            toast.success("Material excluído com sucesso");
-            return true;
+            const currentHidden = readLocalDeletedMaterialIds();
+            await persistDeletedMaterialIds([...currentHidden, id]);
         }
+        queryClient.invalidateQueries({ queryKey: ["materials"] });
+        toast.success("Material excluído com sucesso");
+        return true;
     };
 
     const deleteBudget = async (id: string) => {
@@ -515,6 +727,8 @@ export function useBudgets() {
         updateMaterial,
         addMaterial,
         deleteMaterial,
+        permanentlyDeleteMaterial,
+        restoreDeletedMaterial,
         deleteBudget,
         saveBudget,
         convertToWeeklyOrders,
