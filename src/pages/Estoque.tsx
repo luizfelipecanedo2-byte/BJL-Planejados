@@ -1,8 +1,11 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { Plus, Truck, AlertTriangle, Package, Layers, Search, ShieldCheck, KeyRound, Sparkles } from "lucide-react";
+import { Plus, Minus, ShoppingCart, Truck, AlertTriangle, Package, Layers, Search, ShieldCheck, KeyRound, Sparkles } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { getLocalDateISO } from "@/lib/salesUtils";
 import { toast } from "sonner";
 import { Product } from "@/types/product";
 import ProductTable from "@/components/crm/ProductTable";
@@ -28,6 +31,10 @@ const Estoque = () => {
     const [editingProduct, setEditingProduct] = useState<Product | null>(null);
     const [showOnlyLowStock, setShowOnlyLowStock] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
+    const [orderModalProduct, setOrderModalProduct] = useState<Product | null>(null);
+    const [orderModalQty, setOrderModalQty] = useState<number>(1);
+    const [orderModalSupplier, setOrderModalSupplier] = useState<string>("A DEFINIR");
+    const [isSubmittingOrder, setIsSubmittingOrder] = useState<boolean>(false);
 
     useEffect(() => {
         fetchProducts();
@@ -215,39 +222,47 @@ const Estoque = () => {
         }
     };
 
-    const handleOrderProduct = async (product: Product) => {
-        try {
-            // Pergunta a quantidade desejada
-            const quantityStr = window.prompt(`Quantas unidades de "${product.name}" deseja pedir?`, "1");
-            if (quantityStr === null) return; // Cancelou
-            
-            const quantity = parseInt(quantityStr);
-            if (isNaN(quantity) || quantity <= 0) {
-                toast.error("Quantidade inválida.");
-                return;
-            }
+    const handleOrderProduct = (product: Product) => {
+        const suggested =
+            product.quantity < product.minStockLevel
+                ? Math.max(1, product.minStockLevel - product.quantity)
+                : 1;
+        setOrderModalProduct(product);
+        setOrderModalQty(suggested);
+        setOrderModalSupplier("A DEFINIR");
+    };
 
+    const handleConfirmOrderProduct = async () => {
+        if (!orderModalProduct || isSubmittingOrder) return;
+        const quantity = Math.floor(Number(orderModalQty));
+        if (isNaN(quantity) || quantity <= 0) {
+            toast.error("Informe uma quantidade válida maior que zero.");
+            return;
+        }
+
+        setIsSubmittingOrder(true);
+        try {
             const newOrder = {
-                product: product.name,
-                quantity: quantity,
-                unit_price: product.unitPrice,
-                total_value: product.unitPrice * quantity,
-                client: 'REPOSIÇÃO MANUAL',
-                supplier: 'A DEFINIR',
-                order_date: new Date().toISOString().split('T')[0],
-                status: 'pendente'
+                product: orderModalProduct.name,
+                quantity,
+                unit_price: orderModalProduct.unitPrice,
+                total_value: orderModalProduct.unitPrice * quantity,
+                client: "REPOSIÇÃO MANUAL",
+                supplier: orderModalSupplier || "A DEFINIR",
+                order_date: getLocalDateISO(),
+                status: "pendente",
             };
 
-            const { error } = await supabase
-                .from('weekly_orders')
-                .insert([newOrder]);
-
+            const { error } = await supabase.from("weekly_orders").insert([newOrder]);
             if (error) throw error;
 
-            toast.success(`Pedido de ${quantity}x "${product.name}" enviado para a lista da semana!`);
+            toast.success(`Pedido de ${quantity}x "${orderModalProduct.name}" enviado para a lista da semana!`);
+            setOrderModalProduct(null);
         } catch (error) {
-            console.error('Error ordering product:', error);
+            console.error("Error ordering product:", error);
             toast.error("Erro ao registrar pedido.");
+        } finally {
+            setIsSubmittingOrder(false);
         }
     };
 
@@ -464,6 +479,137 @@ const Estoque = () => {
                         onOpenChange={setIsInboundInvoiceOpen}
                         onSuccess={fetchProducts}
                     />
+
+                    {/* Mini-Modal Moderno para Pedir Reposição no Estoque (substitui window.prompt) */}
+                    <Dialog open={!!orderModalProduct} onOpenChange={(open) => !open && setOrderModalProduct(null)}>
+                        <DialogContent className="sm:max-w-[430px] rounded-3xl border border-amber-500/30 bg-[#0d0d12]/95 backdrop-blur-2xl text-white shadow-2xl">
+                            <DialogHeader>
+                                <div className="flex items-center gap-3">
+                                    <div className="h-10 w-10 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
+                                        <ShoppingCart className="h-5 w-5" />
+                                    </div>
+                                    <div>
+                                        <DialogTitle className="text-base font-black uppercase tracking-tight text-white">
+                                            Enviar p/ Pedidos da Semana
+                                        </DialogTitle>
+                                        <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider mt-0.5">
+                                            Reposição rápida de almoxarifado
+                                        </p>
+                                    </div>
+                                </div>
+                            </DialogHeader>
+
+                            {orderModalProduct && (
+                                <div className="space-y-5 py-2">
+                                    <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-1">
+                                        <span className="text-[10px] font-mono font-bold uppercase text-primary">
+                                            SKU #{orderModalProduct.idEstoque || "-"} • Saldo atual: {orderModalProduct.quantity} un (Mín: {orderModalProduct.minStockLevel})
+                                        </span>
+                                        <p className="text-sm font-black uppercase text-white leading-snug">
+                                            {orderModalProduct.name}
+                                        </p>
+                                    </div>
+
+                                    <div className="space-y-2">
+                                        <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                                            Quantidade para Pedir
+                                        </Label>
+                                        <div className="flex items-center gap-2">
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="icon"
+                                                onClick={() => setOrderModalQty((q) => Math.max(1, (Number(q) || 1) - 1))}
+                                                className="h-12 w-12 rounded-2xl bg-white/5 border-white/10 hover:bg-white/10 text-white shrink-0"
+                                            >
+                                                <Minus className="h-4 w-4" />
+                                            </Button>
+                                            <Input
+                                                type="number"
+                                                min={1}
+                                                value={orderModalQty}
+                                                onChange={(e) => setOrderModalQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                                                className="h-12 rounded-2xl bg-black/40 border-white/15 text-center font-mono font-black text-lg text-white"
+                                            />
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="icon"
+                                                onClick={() => setOrderModalQty((q) => (Number(q) || 0) + 1)}
+                                                className="h-12 w-12 rounded-2xl bg-white/5 border-white/10 hover:bg-white/10 text-white shrink-0"
+                                            >
+                                                <Plus className="h-4 w-4" />
+                                            </Button>
+                                        </div>
+                                        <div className="flex items-center gap-1.5 pt-1">
+                                            {[2, 5, 10, 20].map((add) => (
+                                                <button
+                                                    key={add}
+                                                    type="button"
+                                                    onClick={() => setOrderModalQty((q) => (Number(q) || 0) + add)}
+                                                    className="px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-primary/15 border border-white/10 hover:border-primary/30 text-[10px] font-mono font-bold text-slate-300 hover:text-primary transition-colors"
+                                                >
+                                                    +{add} un
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <div className="space-y-2">
+                                        <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                                            Fornecedor Preferencial
+                                        </Label>
+                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                                            {["A DEFINIR", "CHM Morais", "BRUTA", "OUTROS"].map((sup) => (
+                                                <button
+                                                    key={sup}
+                                                    type="button"
+                                                    onClick={() => setOrderModalSupplier(sup)}
+                                                    className={cn(
+                                                        "py-2 px-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all truncate",
+                                                        orderModalSupplier === sup
+                                                            ? "bg-primary text-primary-foreground border-primary shadow-md"
+                                                            : "bg-white/[0.03] text-muted-foreground border-white/10 hover:text-white hover:bg-white/[0.07]"
+                                                    )}
+                                                >
+                                                    {sup}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {isAdmin && orderModalProduct.unitPrice > 0 && (
+                                        <div className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs">
+                                            <span className="font-bold uppercase text-amber-200/80 text-[10px]">Previsão de Custo:</span>
+                                            <span className="font-mono font-black text-amber-400 text-sm">
+                                                {formatCurrency(orderModalProduct.unitPrice * (Number(orderModalQty) || 1))}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            <DialogFooter className="gap-2 sm:gap-2">
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    onClick={() => setOrderModalProduct(null)}
+                                    className="rounded-xl font-black uppercase text-[10px] text-slate-400 hover:text-white"
+                                >
+                                    Cancelar
+                                </Button>
+                                <Button
+                                    type="button"
+                                    disabled={isSubmittingOrder}
+                                    onClick={handleConfirmOrderProduct}
+                                    className="rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black uppercase text-[11px] px-6 h-11 gap-1.5 shadow-lg shadow-emerald-600/20"
+                                >
+                                    <ShoppingCart className="h-4 w-4" />
+                                    {isSubmittingOrder ? "Enviando..." : "Confirmar Pedido"}
+                                </Button>
+                            </DialogFooter>
+                        </DialogContent>
+                    </Dialog>
 
                     {/* Floating Action Button for Mobile */}
                     <Button

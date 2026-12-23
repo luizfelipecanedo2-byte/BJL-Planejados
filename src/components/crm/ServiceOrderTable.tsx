@@ -60,9 +60,9 @@ const ServiceOrderTable = ({ orders, onEdit, onDelete, onNotify, isAdmin = false
     return (
         <div className="space-y-4">
             {/* Mobile View: Card-based layout */}
-            <div className="grid grid-cols-1 gap-4 md:hidden">
+            <div className="grid grid-cols-1 gap-3.5 md:hidden">
                 {orders.map((order) => (
-                    <div key={order.id} className="bg-card border rounded-xl p-4 shadow-sm space-y-3">
+                    <div key={order.id} className="executive-card border-metallic rounded-2xl p-4 shadow-lg space-y-3">
                         <div className="flex justify-between items-start">
                             <div>
                                 <div className="flex items-center gap-2">

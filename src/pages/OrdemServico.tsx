@@ -15,7 +15,8 @@ import { Plus, Loader2, RefreshCw, DollarSign, CheckCircle, Hammer, Settings2, C
 import { buildClientPortalUrl, fetchCloudOSPhonesMap, normalizePhoneDigits, resolvePhoneFromMap, saveOSClientPhone } from "@/lib/clientPortalUtils";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 import { AnimatedCounter } from "@/components/ui/animated-counter";
 import { useCompanySettings } from "@/hooks/useCompanySettings";
 import CapacityTab from "@/components/crm/CapacityTab";
@@ -110,6 +111,9 @@ const OrdemServico = () => {
     const [isGalleryOpen, setIsGalleryOpen] = useState(false);
     const [isManageStagesOpen, setIsManageStagesOpen] = useState(false);
     const [stageTargetOrder, setStageTargetOrder] = useState<ServiceOrder | null>(null);
+    const [phoneModalOrder, setPhoneModalOrder] = useState<ServiceOrder | null>(null);
+    const [phoneModalInput, setPhoneModalInput] = useState<string>("");
+    const [isSavingPortalPhone, setIsSavingPortalPhone] = useState<boolean>(false);
 
     const {
         totalCustomStagesCount,
@@ -853,33 +857,15 @@ const OrdemServico = () => {
         toast.success("OS enviada para produção!");
     };
 
-    const handleNotifyClient = async (order: ServiceOrder) => {
-        let activePhone = order.clientPhone || "";
+    const formatBrCellInput = (raw: string) => {
+        const d = raw.replace(/\D/g, "").slice(0, 11);
+        if (d.length === 0) return "";
+        if (d.length <= 2) return `(${d}`;
+        if (d.length <= 7) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+        return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+    };
 
-        if (normalizePhoneDigits(activePhone).length < 8) {
-            const prompted = window.prompt(
-                `Digite o número de celular com DDD de "${order.client}" para liberar o acesso exclusivo ao Portal do Cliente e enviar o link no WhatsApp:`,
-                "(22) 9"
-            );
-            if (!prompted) return;
-            if (normalizePhoneDigits(prompted).length < 8) {
-                toast.error("Digite um número de celular válido com DDD (ex: 22 99703-9852).");
-                return;
-            }
-            activePhone = prompted.trim();
-            await saveOSClientPhone(
-                order.id,
-                order.ticketNumber,
-                order.client,
-                order.clientId || null,
-                activePhone
-            );
-            setOrders((prev) =>
-                prev.map((o) => (o.id === order.id ? { ...o, clientPhone: activePhone } : o))
-            );
-            toast.success(`Celular ${activePhone} vinculado à ${order.ticketNumber} para o Portal do Cliente!`);
-        }
-
+    const openPortalWhatsApp = (order: ServiceOrder, rawPhone: string) => {
         const firstName = order.client.split(' ')[0];
         const status = order.status;
         const ticket = order.ticketNumber;
@@ -890,12 +876,52 @@ const OrdemServico = () => {
         const message = `Oi, ${firstName}! Notícia boa! 🎉\n\nO seu projeto na *${companyName}* (OS *${ticket}*${action ? ` - ${action}` : ""}) está atualmente na etapa de: *${status}*.\n\n📲 *Acompanhe cada etapa dos seus móveis em tempo real no nosso Portal do Cliente:*\n${portalUrl}\n\n🔒 *(Para sua segurança e privacidade, basta digitar o seu número de celular para liberar a visualização)*`;
 
         const encodedMessage = encodeURIComponent(message);
-        const phone = normalizePhoneDigits(activePhone);
+        const phone = normalizePhoneDigits(rawPhone);
         const formattedPhone = phone.length <= 11 ? `55${phone}` : phone;
         const url = `https://wa.me/${formattedPhone}?text=${encodedMessage}`;
-        
+
         window.open(url, '_blank');
         toast.info("WhatsApp aberto com o link do Portal do Cliente!");
+    };
+
+    const handleNotifyClient = async (order: ServiceOrder) => {
+        const activePhone = order.clientPhone || "";
+        if (normalizePhoneDigits(activePhone).length < 8) {
+            setPhoneModalOrder(order);
+            setPhoneModalInput("(22) 9");
+            return;
+        }
+        openPortalWhatsApp(order, activePhone);
+    };
+
+    const handleConfirmPortalPhone = async () => {
+        if (!phoneModalOrder || isSavingPortalPhone) return;
+        const cleanDigits = normalizePhoneDigits(phoneModalInput);
+        if (cleanDigits.length < 10) {
+            toast.error("Digite um número de celular válido com DDD (ex: (22) 99703-9852).");
+            return;
+        }
+
+        setIsSavingPortalPhone(true);
+        try {
+            const formatted = formatBrCellInput(cleanDigits);
+            await saveOSClientPhone(
+                phoneModalOrder.id,
+                phoneModalOrder.ticketNumber,
+                phoneModalOrder.client,
+                phoneModalOrder.clientId || null,
+                formatted
+            );
+            setOrders((prev) =>
+                prev.map((o) => (o.id === phoneModalOrder.id ? { ...o, clientPhone: formatted } : o))
+            );
+            toast.success(`Celular ${formatted} vinculado à ${phoneModalOrder.ticketNumber} para o Portal do Cliente!`);
+            const targetOrder = { ...phoneModalOrder, clientPhone: formatted };
+            setPhoneModalOrder(null);
+            openPortalWhatsApp(targetOrder, formatted);
+        } finally {
+            setIsSavingPortalPhone(false);
+        }
     };
 
     const isInProductionQueue = (status: ServiceStatus) => status !== "A Definir";
@@ -1472,6 +1498,87 @@ const OrdemServico = () => {
                     handleUpdate(orderId, { status: stageName })
                 }
             />
+
+            {/* Mini-Modal Moderno: Vincular Celular do Cliente ao Portal BJL (substitui window.prompt) */}
+            <Dialog open={!!phoneModalOrder} onOpenChange={(open) => !open && setPhoneModalOrder(null)}>
+                <DialogContent className="sm:max-w-[430px] rounded-3xl border border-emerald-500/30 bg-[#0d0d12]/95 backdrop-blur-2xl text-white shadow-2xl">
+                    <DialogHeader>
+                        <div className="flex items-center gap-3">
+                            <div className="h-10 w-10 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
+                                <Phone className="h-5 w-5" />
+                            </div>
+                            <div>
+                                <DialogTitle className="text-base font-black uppercase tracking-tight text-white">
+                                    Liberar Portal do Cliente
+                                </DialogTitle>
+                                <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider mt-0.5">
+                                    Vincular WhatsApp com segurança
+                                </p>
+                            </div>
+                        </div>
+                    </DialogHeader>
+
+                    {phoneModalOrder && (
+                        <div className="space-y-4 py-2">
+                            <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-1">
+                                <span className="text-[10px] font-mono font-black uppercase text-emerald-400">
+                                    OS {phoneModalOrder.ticketNumber} • {phoneModalOrder.status}
+                                </span>
+                                <p className="text-sm font-black uppercase text-white">
+                                    {phoneModalOrder.client}
+                                </p>
+                                {phoneModalOrder.action && (
+                                    <p className="text-[11px] text-muted-foreground font-medium">
+                                        {phoneModalOrder.action}
+                                    </p>
+                                )}
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                                    WhatsApp do Cliente (com DDD)
+                                </Label>
+                                <Input
+                                    type="tel"
+                                    value={phoneModalInput}
+                                    onChange={(e) => setPhoneModalInput(formatBrCellInput(e.target.value))}
+                                    placeholder="(22) 99999-9999"
+                                    className="h-12 rounded-2xl bg-black/40 border-white/15 font-mono font-black text-base text-white tracking-wider"
+                                    onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                            e.preventDefault();
+                                            handleConfirmPortalPhone();
+                                        }
+                                    }}
+                                />
+                                <p className="text-[10px] text-slate-400 leading-relaxed">
+                                    O cliente usará este número para acessar o acompanhamento exclusivo da obra e você já abrirá o WhatsApp com o link pronto.
+                                </p>
+                            </div>
+                        </div>
+                    )}
+
+                    <DialogFooter className="gap-2 sm:gap-2">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => setPhoneModalOrder(null)}
+                            className="rounded-xl font-black uppercase text-[10px] text-slate-400 hover:text-white"
+                        >
+                            Cancelar
+                        </Button>
+                        <Button
+                            type="button"
+                            disabled={isSavingPortalPhone}
+                            onClick={handleConfirmPortalPhone}
+                            className="rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black uppercase text-[11px] px-5 h-11 gap-1.5 shadow-lg shadow-emerald-600/20"
+                        >
+                            <MessageSquare className="h-4 w-4" />
+                            {isSavingPortalPhone ? "Salvando..." : "Salvar e Abrir WhatsApp"}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             {/* Floating Action Button for Mobile */}
             <Button

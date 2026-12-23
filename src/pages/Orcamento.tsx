@@ -1319,16 +1319,16 @@ const Orcamento = () => {
         let mainBadge = null;
         switch (effectiveStatus) {
             case "em_elaboracao":
-                mainBadge = <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 border-amber-200 font-bold uppercase text-[9px] tracking-widest px-2 py-0.5">Em Elaboração</Badge>;
+                mainBadge = <Badge variant="secondary" className="bg-amber-500/15 text-amber-400 border border-amber-500/30 font-bold uppercase text-[9px] tracking-widest px-2.5 py-0.5">Em Elaboração</Badge>;
                 break;
             case "enviado":
-                mainBadge = <Badge variant="secondary" className="bg-blue-500/10 text-blue-600 border-blue-200 font-bold uppercase text-[9px] tracking-widest px-2 py-0.5">Enviado</Badge>;
+                mainBadge = <Badge variant="secondary" className="bg-sky-500/15 text-sky-400 border border-sky-500/30 font-bold uppercase text-[9px] tracking-widest px-2.5 py-0.5">Enviado</Badge>;
                 break;
             case "aprovado":
-                mainBadge = <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 border-emerald-200 font-bold uppercase text-[9px] tracking-widest px-2 py-0.5">Aprovado</Badge>;
+                mainBadge = <Badge variant="secondary" className="bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold uppercase text-[9px] tracking-widest px-2.5 py-0.5">Aprovado</Badge>;
                 break;
             case "rejeitado":
-                mainBadge = <Badge variant="secondary" className="bg-rose-500/10 text-rose-600 border-rose-200 font-bold uppercase text-[9px] tracking-widest px-2 py-0.5">Rejeitado</Badge>;
+                mainBadge = <Badge variant="secondary" className="bg-rose-500/15 text-rose-400 border border-rose-500/30 font-bold uppercase text-[9px] tracking-widest px-2.5 py-0.5">Rejeitado</Badge>;
                 break;
             default:
                 mainBadge = <Badge className="uppercase text-[9px] tracking-widest">{effectiveStatus}</Badge>;
@@ -1479,6 +1479,54 @@ const Orcamento = () => {
     }, [filteredMaterialsForCatalog]);
 
     const [activeCategoryFilter, setActiveCategoryFilter] = useState<string>("TODAS");
+    const [catalogTabSearch, setCatalogTabSearch] = useState<string>("");
+    const [catalogTabSupplier, setCatalogTabSupplier] = useState<"TODOS" | "CHM" | "BRUTA" | "OUTROS">("TODOS");
+    const [catalogTabCategory, setCatalogTabCategory] = useState<string>("TODAS");
+
+    const filteredCatalogTabMaterials = useMemo(() => {
+        const search = catalogTabSearch.trim().toLowerCase();
+        return sortedMaterials.filter((m) => {
+            if (catalogTabSupplier === "CHM" && !isCHM(m.supplier)) return false;
+            if (catalogTabSupplier === "BRUTA" && !isBRUTA(m.supplier)) return false;
+            if (catalogTabSupplier === "OUTROS" && (isCHM(m.supplier) || isBRUTA(m.supplier))) return false;
+            if (catalogTabCategory !== "TODAS" && m.category !== catalogTabCategory) return false;
+            if (!search) return true;
+            return (
+                m.name.toLowerCase().includes(search) ||
+                m.category.toLowerCase().includes(search) ||
+                (m.supplier && m.supplier.toLowerCase().includes(search))
+            );
+        });
+    }, [sortedMaterials, catalogTabSearch, catalogTabSupplier, catalogTabCategory]);
+
+    const breakEvenStats = useMemo(() => {
+        const dailyCost = Number(formData.daily_fixed_cost) > 0 ? Number(formData.daily_fixed_cost) : 470;
+        const monthlyFixedCost = dailyCost * 22;
+        // Considerando ~45% de margem de contribuição média (após chapas/ferragens/imposto/comissão)
+        const targetRevenue = Math.round(monthlyFixedCost / 0.45);
+        const now = new Date();
+        const curYear = now.getFullYear();
+        const curMonth = now.getMonth();
+
+        const approvedThisMonth = budgets.reduce((sum, b) => {
+            if (b.status !== "aprovado") return sum;
+            const closedStr = closedDateByBudgetId.get(b.id) || b.created_at;
+            if (!closedStr) return sum;
+            const clean = String(closedStr).split("T")[0];
+            const parts = clean.split("-");
+            if (parts.length === 3) {
+                const y = parseInt(parts[0], 10);
+                const m = parseInt(parts[1], 10) - 1;
+                if (y === curYear && m === curMonth) {
+                    return sum + (Number(b.total_value) || 0);
+                }
+            }
+            return sum;
+        }, 0);
+
+        const pct = targetRevenue > 0 ? Math.min(100, Math.round((approvedThisMonth / targetRevenue) * 100)) : 0;
+        return { dailyCost, monthlyFixedCost, targetRevenue, approvedThisMonth, pct };
+    }, [formData.daily_fixed_cost, budgets, closedDateByBudgetId]);
 
     const allAvailableCategories = useMemo(() => {
         const cats = new Set<string>();
@@ -3164,7 +3212,7 @@ const Orcamento = () => {
                                     <div className="overflow-x-auto webkit-overflow-scrolling-touch">
                                 <table className="w-full text-xs min-w-[650px]">
                                     <thead>
-                                        <tr className="bg-slate-50 text-muted-foreground/50 h-16 border-b border-border/10">
+                                        <tr className="bg-white/[0.03] text-muted-foreground h-16 border-b border-white/[0.06]">
                                             <th className="pl-6 pr-2 text-left w-10">
                                                 <input 
                                                     type="checkbox"
@@ -3176,7 +3224,7 @@ const Orcamento = () => {
                                                             setSelectedBudgetIds([]);
                                                         }
                                                     }}
-                                                    className="rounded border-slate-300 text-primary focus:ring-primary h-4 w-4 cursor-pointer"
+                                                    className="rounded border-white/20 bg-white/5 accent-primary text-primary focus:ring-primary h-4 w-4 cursor-pointer"
                                                     title="Selecionar todos"
                                                 />
                                             </th>
@@ -3188,7 +3236,7 @@ const Orcamento = () => {
                                             <th className="px-6 text-right font-black uppercase tracking-[0.1em] text-[10px]">Ações</th>
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-border/5">
+                                    <tbody className="divide-y divide-white/[0.05]">
                                         {filteredBudgets.map((orc) => {
                                             const isFolderOpen = expandedBudgetFolders.includes(orc.id);
                                             const hasChildBudgets = orc.childBudgets && orc.childBudgets.length > 0;
@@ -3216,7 +3264,7 @@ const Orcamento = () => {
                                                                         setSelectedBudgetIds(prev => prev.filter(id => id !== orc.id));
                                                                     }
                                                                 }}
-                                                                className="rounded border-slate-300 text-primary focus:ring-primary h-4 w-4 cursor-pointer"
+                                                                className="rounded border-white/20 bg-white/5 accent-primary text-primary focus:ring-primary h-4 w-4 cursor-pointer"
                                                             />
                                                         </td>
                                                         <td
@@ -3417,7 +3465,7 @@ const Orcamento = () => {
                                                                  <Button 
                                                                      variant="ghost" 
                                                                      size="icon" 
-                                                                     className="h-10 w-10 rounded-xl hover:bg-primary/10 text-slate-400 hover:text-primary transition-all active:scale-95 border border-border/5"
+                                                                     className="h-10 w-10 rounded-xl hover:bg-primary/10 text-slate-400 hover:text-primary transition-all active:scale-95 border border-white/10"
                                                                      onClick={() => handleEditBudget(orc)}
                                                                      title="Editar Orçamento"
                                                                  >
@@ -3426,7 +3474,7 @@ const Orcamento = () => {
                                                                  <Button 
                                                                      variant="ghost" 
                                                                      size="icon" 
-                                                                     className="h-10 w-10 rounded-xl hover:bg-amber-500/10 text-amber-500 hover:text-amber-600 transition-all active:scale-95 border border-amber-500/20"
+                                                                     className="h-10 w-10 rounded-xl hover:bg-amber-500/10 text-amber-500 hover:text-amber-400 transition-all active:scale-95 border border-amber-500/20"
                                                                      onClick={() => setStockSyncBudget(orc)}
                                                                      title="Conciliar Estoque & Lista de Compras"
                                                                  >
@@ -3435,7 +3483,7 @@ const Orcamento = () => {
                                                                  <Button 
                                                                      variant="ghost" 
                                                                      size="icon" 
-                                                                     className="h-10 w-10 rounded-xl hover:bg-emerald-500/10 text-slate-400 hover:text-emerald-500 transition-all active:scale-95 border border-border/5"
+                                                                     className="h-10 w-10 rounded-xl hover:bg-emerald-500/10 text-slate-400 hover:text-emerald-400 transition-all active:scale-95 border border-white/10"
                                                                      onClick={() => {
                                                                          setPrintingBudget({
                                                                              ...orc,
@@ -3452,7 +3500,7 @@ const Orcamento = () => {
                                                                 <Button 
                                                                     variant="ghost" 
                                                                     size="icon" 
-                                                                    className="h-10 w-10 text-slate-300 hover:text-rose-500 hover:bg-rose-50 transition-colors border border-border/5 rounded-xl ml-1"
+                                                                    className="h-10 w-10 text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 hover:border-rose-500/30 transition-colors border border-white/10 rounded-xl ml-1"
                                                                     onClick={() => handleDeleteFolderOrBudget(orc)}
                                                                     title="Excluir Orçamento / Pasta"
                                                                 >
@@ -4054,85 +4102,255 @@ const Orcamento = () => {
                 </>
             ) : (
                 <Card className="executive-card border-metallic shadow-2xl overflow-hidden rounded-[2.5rem]">
-                    <CardHeader className="p-6 sm:p-8 border-b border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-6 bg-white/[0.02]">
-                        <div className="flex items-center gap-4">
-                            <div className="p-3 bg-primary/15 rounded-2xl text-primary border border-primary/25 shadow-sm">
-                                <Package className="h-6 w-6" />
+                    <CardHeader className="p-6 sm:p-8 border-b border-white/[0.08] space-y-5 bg-white/[0.02]">
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                            <div className="flex items-center gap-4">
+                                <div className="p-3 bg-primary/15 rounded-2xl text-primary border border-primary/25 shadow-sm">
+                                    <Package className="h-6 w-6" />
+                                </div>
+                                <div className="space-y-0.5">
+                                    <div className="flex flex-wrap items-center gap-2.5">
+                                        <CardTitle className="text-lg font-black uppercase tracking-tighter text-foreground">Catálogo de Materiais</CardTitle>
+                                        <Badge className="bg-primary/15 text-primary border border-primary/30 text-[10px] font-mono font-black uppercase tracking-wider px-2.5 py-0.5">
+                                            {filteredCatalogTabMaterials.length} de {allMaterials.length} itens
+                                        </Badge>
+                                    </div>
+                                    <p className="text-[9px] text-muted-foreground font-bold uppercase tracking-[0.2em] opacity-75">Gerencie os preços base, categorias e fornecedores para cálculo automático</p>
+                                </div>
                             </div>
-                            <div className="space-y-0.5">
-                                <CardTitle className="text-lg font-black uppercase tracking-tighter text-foreground">Catálogo de Materiais</CardTitle>
-                                <p className="text-[9px] text-muted-foreground font-bold uppercase tracking-[0.2em] opacity-75">Gerencie os preços base para cálculo automático</p>
+
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto">
+                                <div className="relative flex-1 sm:w-72">
+                                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground/70" />
+                                    <Input
+                                        placeholder="Buscar material, categoria ou fornecedor..."
+                                        value={catalogTabSearch}
+                                        onChange={(e) => setCatalogTabSearch(e.target.value)}
+                                        className="pl-10 pr-8 h-11 rounded-2xl bg-white/[0.04] border-white/10 text-xs font-medium text-foreground focus-visible:ring-primary/30"
+                                    />
+                                    {catalogTabSearch && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setCatalogTabSearch("")}
+                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-muted-foreground hover:text-white hover:bg-white/10"
+                                            title="Limpar busca"
+                                        >
+                                            <X className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+
+                                <Dialog open={isNewMaterialDialogOpen} onOpenChange={setIsNewMaterialDialogOpen}>
+                                    <DialogTrigger asChild>
+                                        <Button className="bg-primary hover:bg-primary/90 text-primary-foreground font-black uppercase tracking-widest text-[10px] px-6 h-11 rounded-2xl shadow-lg shadow-primary/15 gap-2 shrink-0">
+                                            <Plus className="h-4 w-4" />
+                                            Novo Item
+                                        </Button>
+                                    </DialogTrigger>
+                                    <DialogContent className="sm:max-w-[425px] rounded-[2rem] border border-amber-500/25 shadow-2xl">
+                                        <DialogHeader>
+                                            <DialogTitle className="text-2xl font-black uppercase tracking-tighter text-primary">Novo Material/Serviço</DialogTitle>
+                                        </DialogHeader>
+                                        <div className="grid gap-6 py-6">
+                                            <div className="space-y-2">
+                                                <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Nome do Item</Label>
+                                                <Input value={newMaterial.name} onChange={e => setNewMaterial({ ...newMaterial, name: e.target.value })} placeholder="Ex: Dobradiça Especial" className="rounded-2xl h-12 bg-white/5 border-white/10 text-foreground font-bold" />
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-4">
+                                                <div className="space-y-2">
+                                                    <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Categoria</Label>
+                                                    <Select 
+                                                        value={newMaterial.category} 
+                                                        onValueChange={val => setNewMaterial({ ...newMaterial, category: val })}
+                                                    >
+                                                        <SelectTrigger className="w-full h-12 rounded-2xl border-white/10 bg-white/5 px-4 text-xs font-bold uppercase text-foreground shadow-sm focus:ring-2 focus:ring-primary/20">
+                                                            <SelectValue placeholder="Selecione" />
+                                                        </SelectTrigger>
+                                                        <SelectContent className="rounded-2xl border border-white/10 shadow-2xl">
+                                                            {["MDF", "FITAS", "ACABAMENTO", "ACESSORIOS", "FERRAGENS", "FIXACAO", "SUPRIMENTOS", "OUTROS", "SERVICOS"].map(cat => (
+                                                                <SelectItem key={cat} value={cat} className="font-black uppercase text-[10px] py-3">{cat}</SelectItem>
+                                                            ))}
+                                                        </SelectContent>
+                                                    </Select>
+                                                </div>
+                                                <div className="space-y-2">
+                                                    <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Unidade</Label>
+                                                    <Input value={newMaterial.unit} onChange={e => setNewMaterial({ ...newMaterial, unit: e.target.value })} placeholder="Ex: UNIDADE, M2" className="rounded-2xl h-12 bg-white/5 border-white/10 text-foreground font-bold" />
+                                                </div>
+                                                <div className="space-y-2 col-span-2">
+                                                    <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Fornecedor</Label>
+                                                    <Select 
+                                                        value={newMaterial.supplier} 
+                                                        onValueChange={val => setNewMaterial({ ...newMaterial, supplier: val })}
+                                                    >
+                                                        <SelectTrigger className="w-full h-12 rounded-2xl border-white/10 bg-white/5 px-4 text-xs font-bold uppercase text-foreground shadow-sm focus:ring-2 focus:ring-primary/20">
+                                                            <SelectValue placeholder="Selecione" />
+                                                        </SelectTrigger>
+                                                        <SelectContent className="rounded-2xl border border-white/10 shadow-2xl">
+                                                            {["CHM Morais", "BRUTA", "EXTERNO", "OUTROS"].map(sup => (
+                                                                <SelectItem key={sup} value={sup} className="font-black uppercase text-[10px] py-3">{sup}</SelectItem>
+                                                            ))}
+                                                        </SelectContent>
+                                                    </Select>
+                                                </div>
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Preço Unitário (R$)</Label>
+                                                <Input type="number" step="0.01" value={newMaterial.unit_price} onChange={e => setNewMaterial({ ...newMaterial, unit_price: parseFloat(e.target.value) || 0 })} className="rounded-2xl h-12 bg-white/5 border-white/10 font-bold text-foreground" />
+                                            </div>
+                                        </div>
+                                        <DialogFooter>
+                                            <Button variant="ghost" onClick={() => setIsNewMaterialDialogOpen(false)} className="rounded-xl font-black uppercase text-[10px]">Cancelar</Button>
+                                            <Button onClick={handleAddMaterial} className="bg-primary rounded-xl font-black uppercase text-[10px] px-8 h-12">Adicionar ao Catálogo</Button>
+                                        </DialogFooter>
+                                    </DialogContent>
+                                </Dialog>
                             </div>
                         </div>
 
-                        <Dialog open={isNewMaterialDialogOpen} onOpenChange={setIsNewMaterialDialogOpen}>
-                            <DialogTrigger asChild>
-                                <Button className="bg-primary hover:bg-primary/90 text-primary-foreground font-black uppercase tracking-widest text-[10px] px-6 h-12 rounded-xl shadow-lg shadow-primary/10 gap-2">
-                                    <Plus className="h-4 w-4" />
-                                    Novo Item
-                                </Button>
-                            </DialogTrigger>
-                            <DialogContent className="sm:max-w-[425px] rounded-[2rem] border border-amber-500/25 shadow-2xl">
-                                <DialogHeader>
-                                    <DialogTitle className="text-2xl font-black uppercase tracking-tighter text-primary">Novo Material/Serviço</DialogTitle>
-                                </DialogHeader>
-                                <div className="grid gap-6 py-6">
-                                    <div className="space-y-2">
-                                        <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Nome do Item</Label>
-                                        <Input value={newMaterial.name} onChange={e => setNewMaterial({ ...newMaterial, name: e.target.value })} placeholder="Ex: Dobradiça Especial" className="rounded-2xl h-12 bg-white/5 border-white/10 text-foreground font-bold" />
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-4">
-                                        <div className="space-y-2">
-                                            <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Categoria</Label>
-                                            <Select 
-                                                value={newMaterial.category} 
-                                                onValueChange={val => setNewMaterial({ ...newMaterial, category: val })}
+                        {/* Filtros Rápidos por Fornecedor e Categoria */}
+                        <div className="flex flex-col gap-3 pt-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[9px] font-mono font-black uppercase tracking-widest text-muted-foreground mr-1">
+                                    Fornecedor:
+                                </span>
+                                {([
+                                    { key: "TODOS", label: "Todos" },
+                                    { key: "CHM", label: "CHM Morais / CED" },
+                                    { key: "BRUTA", label: "BRUTA" },
+                                    { key: "OUTROS", label: "Outros" },
+                                ] as const).map((sup) => (
+                                    <button
+                                        key={sup.key}
+                                        type="button"
+                                        onClick={() => setCatalogTabSupplier(sup.key)}
+                                        className={cn(
+                                            "px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all border",
+                                            catalogTabSupplier === sup.key
+                                                ? sup.key === "CHM"
+                                                    ? "bg-emerald-500 text-slate-950 border-emerald-400 shadow-sm"
+                                                    : sup.key === "BRUTA"
+                                                    ? "bg-orange-500 text-slate-950 border-orange-400 shadow-sm"
+                                                    : "bg-primary text-primary-foreground border-primary shadow-sm"
+                                                : "bg-white/[0.03] text-muted-foreground border-white/10 hover:text-foreground hover:bg-white/[0.07]"
+                                        )}
+                                    >
+                                        {sup.label}
+                                    </button>
+                                ))}
+                            </div>
+
+                            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pb-1">
+                                <span className="text-[9px] font-mono font-black uppercase tracking-widest text-muted-foreground mr-1 shrink-0">
+                                    Categoria:
+                                </span>
+                                {["TODAS", "MDF", "FITAS", "ACABAMENTO", "ACESSORIOS", "FERRAGENS", "FIXACAO", "SUPRIMENTOS", "OUTROS", "SERVICOS"].map((cat) => (
+                                    <button
+                                        key={cat}
+                                        type="button"
+                                        onClick={() => setCatalogTabCategory(cat)}
+                                        className={cn(
+                                            "px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all border shrink-0",
+                                            catalogTabCategory === cat
+                                                ? "bg-amber-500/20 text-amber-300 border-amber-400/50 shadow-sm"
+                                                : "bg-black/25 text-muted-foreground border-white/10 hover:text-foreground hover:bg-white/[0.06]"
+                                        )}
+                                    >
+                                        {cat === "TODAS" ? "Todas" : cat}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </CardHeader>
+
+                    <CardContent className="p-0">
+                        {/* Visão Mobile e Tablet Vertical: Cards Executivos */}
+                        <div className="md:hidden divide-y divide-white/[0.06]">
+                            {filteredCatalogTabMaterials.map((mat) => (
+                                <div key={mat.id} className="p-4 space-y-3 hover:bg-white/[0.02] transition-colors">
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="space-y-1 min-w-0">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <Badge variant="outline" className="text-[9px] font-black uppercase tracking-widest border-white/15 bg-white/[0.03]">
+                                                    {mat.category}
+                                                </Badge>
+                                                {isCHM(mat.supplier) ? (
+                                                    <Badge className="bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[9px] font-black uppercase tracking-widest">
+                                                        {mat.supplier}
+                                                    </Badge>
+                                                ) : isBRUTA(mat.supplier) ? (
+                                                    <Badge className="bg-orange-500/15 text-orange-400 border border-orange-500/30 text-[9px] font-black uppercase tracking-widest">
+                                                        {mat.supplier}
+                                                    </Badge>
+                                                ) : (
+                                                    <Badge variant="outline" className="text-[9px] font-black uppercase tracking-widest opacity-70 border-white/10">
+                                                        {mat.supplier || "Outros"}
+                                                    </Badge>
+                                                )}
+                                            </div>
+                                            <h4 className="font-black uppercase text-xs text-foreground leading-snug">
+                                                {mat.name}
+                                            </h4>
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-9 w-9 rounded-xl text-primary bg-primary/10 border border-primary/20"
+                                                onClick={() => {
+                                                    setEditingMaterial(mat);
+                                                    setIsEditMaterialDialogOpen(true);
+                                                }}
+                                                title="Editar item"
                                             >
-                                                <SelectTrigger className="w-full h-12 rounded-2xl border-white/10 bg-white/5 px-4 text-xs font-bold uppercase text-foreground shadow-sm focus:ring-2 focus:ring-primary/20">
-                                                    <SelectValue placeholder="Selecione" />
-                                                </SelectTrigger>
-                                                <SelectContent className="rounded-2xl border border-white/10 shadow-2xl">
-                                                    {["MDF", "FITAS", "ACABAMENTO", "ACESSORIOS", "FERRAGENS", "FIXACAO", "SUPRIMENTOS", "OUTROS", "SERVICOS"].map(cat => (
-                                                        <SelectItem key={cat} value={cat} className="font-black uppercase text-[10px] py-3">{cat}</SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                        <div className="space-y-2">
-                                            <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Unidade</Label>
-                                            <Input value={newMaterial.unit} onChange={e => setNewMaterial({ ...newMaterial, unit: e.target.value })} placeholder="Ex: UNIDADE, M2" className="rounded-2xl h-12 bg-white/5 border-white/10 text-foreground font-bold" />
-                                        </div>
-                                        <div className="space-y-2">
-                                            <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Fornecedor</Label>
-                                            <Select 
-                                                value={newMaterial.supplier} 
-                                                onValueChange={val => setNewMaterial({ ...newMaterial, supplier: val })}
+                                                <Pencil size={14} />
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-9 w-9 rounded-xl text-rose-400 bg-rose-500/10 border border-rose-500/20 hover:bg-rose-500/20"
+                                                onClick={(e) => handlePermanentDeleteCatalogItem(e, mat)}
+                                                title="Excluir item (15s para desfazer)"
                                             >
-                                                <SelectTrigger className="w-full h-12 rounded-2xl border-white/10 bg-white/5 px-4 text-xs font-bold uppercase text-foreground shadow-sm focus:ring-2 focus:ring-primary/20">
-                                                    <SelectValue placeholder="Selecione" />
-                                                </SelectTrigger>
-                                                <SelectContent className="rounded-2xl border border-white/10 shadow-2xl">
-                                                    {["CHM Morais", "BRUTA", "EXTERNO", "OUTROS"].map(sup => (
-                                                        <SelectItem key={sup} value={sup} className="font-black uppercase text-[10px] py-3">{sup}</SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
+                                                <Trash2 size={14} />
+                                            </Button>
                                         </div>
                                     </div>
-                                    <div className="space-y-2">
-                                        <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Preço Unitário (R$)</Label>
-                                        <Input type="number" step="0.01" value={newMaterial.unit_price} onChange={e => setNewMaterial({ ...newMaterial, unit_price: parseFloat(e.target.value) || 0 })} className="rounded-2xl h-12 bg-white/5 border-white/10 font-bold text-foreground" />
+
+                                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.05]">
+                                        <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                            Unidade: <strong className="text-slate-200">{mat.unit}</strong>
+                                        </span>
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-[10px] font-black uppercase text-muted-foreground">R$</span>
+                                            <Input
+                                                key={`${mat.id}-${mat.unit_price}-mob`}
+                                                type="number"
+                                                step="0.01"
+                                                defaultValue={mat.unit_price}
+                                                onBlur={(e) => {
+                                                    const val = parseFloat(e.target.value);
+                                                    if (!isNaN(val) && val !== mat.unit_price) {
+                                                        updateMaterial(mat.id, { unit_price: val });
+                                                    }
+                                                }}
+                                                className="w-28 h-9 rounded-xl text-right font-black border-white/15 bg-black/30 text-primary text-xs"
+                                            />
+                                        </div>
                                     </div>
                                 </div>
-                                <DialogFooter>
-                                    <Button variant="ghost" onClick={() => setIsNewMaterialDialogOpen(false)} className="rounded-xl font-black uppercase text-[10px]">Cancelar</Button>
-                                    <Button onClick={handleAddMaterial} className="bg-primary rounded-xl font-black uppercase text-[10px] px-8 h-12">Adicionar ao Catálogo</Button>
-                                </DialogFooter>
-                            </DialogContent>
-                        </Dialog>
-                    </CardHeader>
-                    <CardContent className="p-0">
-                        <div className="overflow-x-auto webkit-overflow-scrolling-touch">
+                            ))}
+
+                            {filteredCatalogTabMaterials.length === 0 && (
+                                <div className="py-16 text-center text-muted-foreground text-xs font-bold uppercase tracking-widest opacity-60">
+                                    Nenhum material encontrado para este filtro
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Visão Desktop: Tabela Executiva */}
+                        <div className="hidden md:block overflow-x-auto webkit-overflow-scrolling-touch">
                             <table className="w-full text-xs min-w-[600px]">
                                 <thead>
                                     <tr className="bg-white/[0.03] text-muted-foreground h-16 border-b border-white/[0.06]">
@@ -4145,27 +4363,34 @@ const Orcamento = () => {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-white/[0.05]">
-                                    {allMaterials.map((mat) => (
+                                    {filteredCatalogTabMaterials.map((mat) => (
                                         <tr key={mat.id} className="hover:bg-white/[0.03] transition-all group">
                                             <td className="px-8 py-5">
-                                                <Badge variant="outline" className="text-[9px] font-black uppercase tracking-widest border-white/15">{mat.category}</Badge>
+                                                <Badge variant="outline" className="text-[9px] font-black uppercase tracking-widest border-white/15 bg-white/[0.02]">{mat.category}</Badge>
                                             </td>
                                             <td className="px-8 py-5 font-black uppercase text-[12px] text-foreground">{mat.name}</td>
                                             <td className="px-8 py-5">
-                                                {mat.supplier === "CHM Morais" ? (
-                                                    <Badge className="bg-emerald-500/15 text-emerald-400 border-emerald-500/30 text-[9px] font-black uppercase tracking-widest">CHM Morais</Badge>
-                                                ) : mat.supplier === "BRUTA" ? (
-                                                    <Badge className="bg-orange-500/15 text-orange-400 border-orange-500/30 text-[9px] font-black uppercase tracking-widest">BRUTA</Badge>
+                                                {isCHM(mat.supplier) ? (
+                                                    <Badge className="bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[9px] font-black uppercase tracking-widest">{mat.supplier}</Badge>
+                                                ) : isBRUTA(mat.supplier) ? (
+                                                    <Badge className="bg-orange-500/15 text-orange-400 border border-orange-500/30 text-[9px] font-black uppercase tracking-widest">{mat.supplier}</Badge>
                                                 ) : (
-                                                    <Badge variant="outline" className="text-[9px] font-black uppercase tracking-widest opacity-60">{mat.supplier || "Outros"}</Badge>
+                                                    <Badge variant="outline" className="text-[9px] font-black uppercase tracking-widest opacity-70 border-white/15">{mat.supplier || "Outros"}</Badge>
                                                 )}
                                             </td>
                                             <td className="px-8 py-5 text-center font-bold text-muted-foreground">{mat.unit}</td>
                                             <td className="px-8 py-5 text-right font-black text-sm text-primary">
                                                 <Input
+                                                    key={`${mat.id}-${mat.unit_price}`}
                                                     type="number"
+                                                    step="0.01"
                                                     defaultValue={mat.unit_price}
-                                                    onBlur={(e) => updateMaterial(mat.id, { unit_price: parseFloat(e.target.value) })}
+                                                    onBlur={(e) => {
+                                                        const val = parseFloat(e.target.value);
+                                                        if (!isNaN(val) && val !== mat.unit_price) {
+                                                            updateMaterial(mat.id, { unit_price: val });
+                                                        }
+                                                    }}
                                                     className="w-32 ml-auto h-10 rounded-xl text-right font-black border-white/10 bg-black/20 hover:border-primary/40 focus:bg-black/40 text-foreground"
                                                 />
                                             </td>
@@ -4174,23 +4399,21 @@ const Orcamento = () => {
                                                     <Button 
                                                         variant="ghost" 
                                                         size="icon" 
-                                                        className="h-10 w-10 text-primary hover:bg-primary/10 transition-all shadow-sm border border-primary/15"
+                                                        className="h-10 w-10 text-primary hover:bg-primary/10 transition-all shadow-sm border border-primary/15 rounded-xl"
                                                         onClick={() => {
                                                             setEditingMaterial(mat);
                                                             setIsEditMaterialDialogOpen(true);
                                                         }}
+                                                        title="Editar material"
                                                     >
                                                         <Pencil size={16} />
                                                     </Button>
                                                     <Button 
                                                         variant="ghost" 
                                                         size="icon" 
-                                                        className="h-10 w-10 text-muted-foreground hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                                                        onClick={() => {
-                                                            if (confirm(`Tem certeza que deseja excluir "${mat.name}"?`)) {
-                                                                deleteMaterial(mat.id);
-                                                            }
-                                                        }}
+                                                        className="h-10 w-10 text-muted-foreground hover:text-rose-400 hover:bg-rose-500/15 hover:border-rose-500/30 border border-white/10 rounded-xl transition-colors"
+                                                        onClick={(e) => handlePermanentDeleteCatalogItem(e, mat)}
+                                                        title="Excluir permanentemente (15s para voltar)"
                                                     >
                                                         <Trash2 size={16} />
                                                     </Button>
@@ -4198,6 +4421,13 @@ const Orcamento = () => {
                                             </td>
                                         </tr>
                                     ))}
+                                    {filteredCatalogTabMaterials.length === 0 && (
+                                        <tr>
+                                            <td colSpan={6} className="py-16 text-center text-muted-foreground text-xs font-bold uppercase tracking-widest opacity-60">
+                                                Nenhum material encontrado para este filtro
+                                            </td>
+                                        </tr>
+                                    )}
                                 </tbody>
                             </table>
                         </div>
@@ -4249,7 +4479,7 @@ const Orcamento = () => {
                                         </SelectContent>
                                     </Select>
                                 </div>
-                                <div className="space-y-2">
+                                <div className="space-y-2 col-span-2">
                                     <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Unidade</Label>
                                     <Input value={editingMaterial.unit} onChange={e => setEditingMaterial({ ...editingMaterial, unit: e.target.value })} className="rounded-2xl h-12 bg-white/5 border-white/10 text-foreground font-bold" />
                                 </div>
@@ -4268,22 +4498,47 @@ const Orcamento = () => {
             </Dialog>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pb-4">
-                <Card className="p-8 bg-primary/5 border border-primary/10 rounded-3xl flex items-start gap-4">
-                    <div className="p-3 bg-primary/20 rounded-2xl text-primary">
+                <Card className="p-6 sm:p-8 executive-card border-metallic rounded-3xl flex items-start gap-4 relative overflow-hidden">
+                    <div className="p-3 bg-primary/15 border border-primary/30 rounded-2xl text-primary shrink-0">
                         <TrendingUp className="h-6 w-6" />
                     </div>
-                    <div className="space-y-2">
-                        <h4 className="font-black text-primary text-xs uppercase tracking-[0.2em]">Ponto de Equilíbrio</h4>
-                        <p className="text-[11px] text-primary/80 font-bold leading-relaxed">Considerando seus custos fixos atuais, você precisa aprovar pelo menos R$ 45.000,00 em orçamentos este mês para atingir o ponto de equilíbrio.</p>
+                    <div className="space-y-2.5 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="font-black text-primary text-xs uppercase tracking-[0.2em]">Ponto de Equilíbrio Operacional</h4>
+                            <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/30">
+                                {breakEvenStats.pct}% no mês
+                            </span>
+                        </div>
+                        <p className="text-[11px] text-slate-300 font-semibold leading-relaxed">
+                            Com sua diária operacional em <strong className="text-white">{formatCurrency(breakEvenStats.dailyCost)}/dia</strong> ({formatCurrency(breakEvenStats.monthlyFixedCost)}/mês em 22 dias úteis), a meta de aprovação mensal para cobrir estrutura + insumos é de <strong className="text-primary">{formatCurrency(breakEvenStats.targetRevenue)}</strong>.
+                        </p>
+                        <div className="space-y-1 pt-0.5">
+                            <div className="flex justify-between text-[10px] font-mono font-bold text-muted-foreground">
+                                <span>Aprovado neste mês: <strong className="text-emerald-400">{formatCurrency(breakEvenStats.approvedThisMonth)}</strong></span>
+                                <span>Meta: {formatCurrency(breakEvenStats.targetRevenue)}</span>
+                            </div>
+                            <div className="w-full h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
+                                <div
+                                    className={cn(
+                                        "h-full rounded-full transition-all duration-700",
+                                        breakEvenStats.pct >= 100 ? "bg-emerald-500" : "bg-gradient-to-r from-amber-500 to-primary"
+                                    )}
+                                    style={{ width: `${breakEvenStats.pct}%` }}
+                                />
+                            </div>
+                        </div>
                     </div>
                 </Card>
-                <Card className="p-8 bg-emerald-500/5 border border-emerald-500/10 rounded-3xl flex items-start gap-4">
-                    <div className="p-3 bg-emerald-500/20 rounded-2xl text-emerald-600">
+
+                <Card className="p-6 sm:p-8 executive-card border-metallic rounded-3xl flex items-start gap-4 relative overflow-hidden">
+                    <div className="p-3 bg-emerald-500/15 border border-emerald-500/30 rounded-2xl text-emerald-400 shrink-0">
                         <Calculator className="h-6 w-6" />
                     </div>
                     <div className="space-y-2">
-                        <h4 className="font-black text-emerald-700 text-xs uppercase tracking-[0.2em]">Dica de Lucratividade</h4>
-                        <p className="text-[11px] text-emerald-600/80 font-bold leading-relaxed">Orçamentos com mais de 10 dias em elaboração têm 60% menos chance de conversão. Tente enviar a proposta nas primeiras 48 horas.</p>
+                        <h4 className="font-black text-emerald-400 text-xs uppercase tracking-[0.2em]">Dica de Lucratividade & Conversão</h4>
+                        <p className="text-[11px] text-slate-300 font-semibold leading-relaxed">
+                            Orçamentos com mais de <strong className="text-white">6 dias sem retorno</strong> perdem até 60% de chance de fechamento. Use o filtro <strong className="text-amber-400">Follow-up (3d+)</strong> acima e o botão rápido de WhatsApp para aquecer propostas abertas nas primeiras 48h.
+                        </p>
                     </div>
                 </Card>
             </div>

@@ -2,10 +2,14 @@ import { useState, useEffect, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { supabase } from "@/lib/supabase";
 import { 
     Layers, 
     Plus, 
+    Minus,
     Search, 
     Printer, 
     Pencil, 
@@ -53,6 +57,31 @@ export const MdfOffcutsManager = () => {
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingOffcut, setEditingOffcut] = useState<MdfOffcut | null>(null);
     const [labelOffcut, setLabelOffcut] = useState<MdfOffcut | null>(null);
+    const [useModalOffcut, setUseModalOffcut] = useState<MdfOffcut | null>(null);
+    const [useModalQty, setUseModalQty] = useState<number>(1);
+    const [reserveModalOffcut, setReserveModalOffcut] = useState<MdfOffcut | null>(null);
+    const [reserveProjectInput, setReserveProjectInput] = useState<string>("");
+    const [activeOSOptions, setActiveOSOptions] = useState<Array<{ id: string; label: string }>>([]);
+
+    useEffect(() => {
+        if (!reserveModalOffcut) return;
+        supabase
+            .from("service_orders")
+            .select("id, ticket_number, client, action, status")
+            .neq("status", "Entregue e Finalizado")
+            .order("created_at", { ascending: false })
+            .limit(12)
+            .then(({ data }) => {
+                if (data) {
+                    setActiveOSOptions(
+                        data.map((o: any) => ({
+                            id: o.id,
+                            label: `${o.ticket_number || "OS"} • ${o.client || "Cliente"}${o.action ? ` (${o.action})` : ""}`,
+                        }))
+                    );
+                }
+            });
+    }, [reserveModalOffcut]);
 
     useEffect(() => {
         loadData();
@@ -179,26 +208,28 @@ export const MdfOffcutsManager = () => {
         }
     };
 
-    const handleQuickUse = async (offcut: MdfOffcut) => {
-        if (offcut.quantity > 1) {
-            const qtyStr = window.prompt(`Quantas peças de ${offcut.code} (${offcut.materialName}) foram utilizadas? (Disponíveis: ${offcut.quantity})`, "1");
-            if (!qtyStr) return;
-            const qty = parseInt(qtyStr, 10);
-            if (isNaN(qty) || qty <= 0) return;
+    const handleQuickUse = (offcut: MdfOffcut) => {
+        setUseModalOffcut(offcut);
+        setUseModalQty(1);
+    };
 
-            if (qty >= offcut.quantity) {
-                await handleUpdate(offcut.id, { status: "utilizado", quantity: 0 });
-                toast.success(`Todas as ${offcut.quantity} peças foram marcadas como utilizadas!`);
-            } else {
-                await handleUpdate(offcut.id, { quantity: offcut.quantity - qty });
-                toast.success(`${qty} peça(s) utilizada(s)! Restam ${offcut.quantity - qty} em estoque.`);
-            }
+    const handleConfirmQuickUse = async () => {
+        if (!useModalOffcut) return;
+        const offcut = useModalOffcut;
+        const qty = Math.max(1, Math.min(offcut.quantity, Math.floor(Number(useModalQty) || 1)));
+
+        if (qty >= offcut.quantity) {
+            await handleUpdate(offcut.id, { status: "utilizado", quantity: 0 });
+            toast.success(
+                offcut.quantity > 1
+                    ? `Todas as ${offcut.quantity} peças de ${offcut.code} foram marcadas como utilizadas!`
+                    : `Sobra ${offcut.code} marcada como utilizada!`
+            );
         } else {
-            const confirm = window.confirm(`Confirmar que a sobra ${offcut.code} (${offcut.materialName}) foi utilizada na produção?`);
-            if (!confirm) return;
-            await handleUpdate(offcut.id, { status: "utilizado" });
-            toast.success(`Sobra ${offcut.code} marcada como utilizada!`);
+            await handleUpdate(offcut.id, { quantity: offcut.quantity - qty });
+            toast.success(`${qty} peça(s) utilizada(s)! Restam ${offcut.quantity - qty} em estoque.`);
         }
+        setUseModalOffcut(null);
     };
 
     const handleToggleReserve = async (offcut: MdfOffcut) => {
@@ -206,11 +237,21 @@ export const MdfOffcutsManager = () => {
             await handleUpdate(offcut.id, { status: "disponivel", reservedProject: null });
             toast.success(`Sobra ${offcut.code} liberada para estoque disponível.`);
         } else {
-            const project = window.prompt("Nome do Cliente ou Número da OS para reservar:", "OS #");
-            if (project === null) return;
-            await handleUpdate(offcut.id, { status: "reservado", reservedProject: project });
-            toast.success(`Sobra ${offcut.code} reservada para "${project}"!`);
+            setReserveModalOffcut(offcut);
+            setReserveProjectInput("");
         }
+    };
+
+    const handleConfirmReserve = async () => {
+        if (!reserveModalOffcut) return;
+        const project = reserveProjectInput.trim();
+        if (!project) {
+            toast.error("Selecione uma OS ativa ou digite o nome do cliente/obra.");
+            return;
+        }
+        await handleUpdate(reserveModalOffcut.id, { status: "reservado", reservedProject: project });
+        toast.success(`Sobra ${reserveModalOffcut.code} reservada para "${project}"!`);
+        setReserveModalOffcut(null);
     };
 
     return (
@@ -719,6 +760,206 @@ export const MdfOffcutsManager = () => {
                 onOpenChange={(open) => !open && setLabelOffcut(null)}
                 offcut={labelOffcut}
             />
+
+            {/* Mini-Modal Moderno: Dar Baixa / Utilizar Sobra (substitui window.prompt) */}
+            <Dialog open={!!useModalOffcut} onOpenChange={(open) => !open && setUseModalOffcut(null)}>
+                <DialogContent className="sm:max-w-[420px] rounded-3xl border border-emerald-500/30 bg-[#0d0d12]/95 backdrop-blur-2xl text-white shadow-2xl">
+                    <DialogHeader>
+                        <div className="flex items-center gap-3">
+                            <div className="h-10 w-10 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
+                                <Scissors className="h-5 w-5" />
+                            </div>
+                            <div>
+                                <DialogTitle className="text-base font-black uppercase tracking-tight text-white">
+                                    Dar Baixa em Retalho MDF
+                                </DialogTitle>
+                                <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider mt-0.5">
+                                    Confirmar uso na fábrica
+                                </p>
+                            </div>
+                        </div>
+                    </DialogHeader>
+
+                    {useModalOffcut && (
+                        <div className="space-y-4 py-2">
+                            <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-1">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-[10px] font-mono font-black uppercase text-primary">
+                                        {useModalOffcut.code} • {useModalOffcut.thicknessMm}mm
+                                    </span>
+                                    <span className="text-[10px] font-mono font-bold text-emerald-400">
+                                        Disponível: {useModalOffcut.quantity} pç(s)
+                                    </span>
+                                </div>
+                                <p className="text-sm font-black uppercase text-white">
+                                    {useModalOffcut.materialName} ({useModalOffcut.lengthMm} × {useModalOffcut.widthMm} mm)
+                                </p>
+                            </div>
+
+                            {useModalOffcut.quantity > 1 ? (
+                                <div className="space-y-2">
+                                    <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                                        Quantas peças foram utilizadas?
+                                    </Label>
+                                    <div className="flex items-center gap-2">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="icon"
+                                            onClick={() => setUseModalQty((q) => Math.max(1, q - 1))}
+                                            className="h-11 w-11 rounded-2xl bg-white/5 border-white/10 hover:bg-white/10 text-white shrink-0"
+                                        >
+                                            <Minus className="h-4 w-4" />
+                                        </Button>
+                                        <Input
+                                            type="number"
+                                            min={1}
+                                            max={useModalOffcut.quantity}
+                                            value={useModalQty}
+                                            onChange={(e) =>
+                                                setUseModalQty(
+                                                    Math.max(1, Math.min(useModalOffcut.quantity, parseInt(e.target.value, 10) || 1))
+                                                )
+                                            }
+                                            className="h-11 rounded-2xl bg-black/40 border-white/15 text-center font-mono font-black text-lg text-white"
+                                        />
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="icon"
+                                            onClick={() => setUseModalQty((q) => Math.min(useModalOffcut.quantity, q + 1))}
+                                            className="h-11 w-11 rounded-2xl bg-white/5 border-white/10 hover:bg-white/10 text-white shrink-0"
+                                        >
+                                            <Plus className="h-4 w-4" />
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={() => setUseModalQty(useModalOffcut.quantity)}
+                                            className="h-11 px-3 rounded-2xl bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25 font-black uppercase text-[10px] shrink-0"
+                                        >
+                                            Todas ({useModalOffcut.quantity})
+                                        </Button>
+                                    </div>
+                                </div>
+                            ) : (
+                                <p className="text-xs text-slate-300 font-medium leading-relaxed">
+                                    Confirma que esta sobra foi cortada/utilizada na produção? Ela sairá da lista de disponíveis.
+                                </p>
+                            )}
+                        </div>
+                    )}
+
+                    <DialogFooter className="gap-2 sm:gap-2">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => setUseModalOffcut(null)}
+                            className="rounded-xl font-black uppercase text-[10px] text-slate-400 hover:text-white"
+                        >
+                            Cancelar
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={handleConfirmQuickUse}
+                            className="rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black uppercase text-[11px] px-6 h-11 gap-1.5 shadow-lg shadow-emerald-600/20"
+                        >
+                            <CheckCircle2 className="h-4 w-4" />
+                            Confirmar Baixa
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Mini-Modal Moderno: Reservar Sobra para Obra / OS Ativa (substitui window.prompt) */}
+            <Dialog open={!!reserveModalOffcut} onOpenChange={(open) => !open && setReserveModalOffcut(null)}>
+                <DialogContent className="sm:max-w-[460px] rounded-3xl border border-amber-500/30 bg-[#0d0d12]/95 backdrop-blur-2xl text-white shadow-2xl">
+                    <DialogHeader>
+                        <div className="flex items-center gap-3">
+                            <div className="h-10 w-10 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+                                <Bookmark className="h-5 w-5" />
+                            </div>
+                            <div>
+                                <DialogTitle className="text-base font-black uppercase tracking-tight text-white">
+                                    Reservar Retalho p/ Obra
+                                </DialogTitle>
+                                <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider mt-0.5">
+                                    Vincule a uma OS ativa ou cliente
+                                </p>
+                            </div>
+                        </div>
+                    </DialogHeader>
+
+                    {reserveModalOffcut && (
+                        <div className="space-y-4 py-2">
+                            <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/10">
+                                <span className="text-[10px] font-mono font-black uppercase text-amber-400 block">
+                                    {reserveModalOffcut.code} • {reserveModalOffcut.lengthMm} × {reserveModalOffcut.widthMm} mm
+                                </span>
+                                <p className="text-xs font-black uppercase text-white mt-0.5">
+                                    {reserveModalOffcut.materialName} ({reserveModalOffcut.thicknessMm}mm)
+                                </p>
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                                    OS ou Nome do Cliente / Ambiente
+                                </Label>
+                                <Input
+                                    value={reserveProjectInput}
+                                    onChange={(e) => setReserveProjectInput(e.target.value)}
+                                    placeholder="Ex: OS-035 • Geovanna Serra (Cozinha)"
+                                    className="h-11 rounded-2xl bg-black/40 border-white/15 text-xs font-bold text-white"
+                                />
+                            </div>
+
+                            {activeOSOptions.length > 0 && (
+                                <div className="space-y-2">
+                                    <span className="text-[9px] font-mono font-black uppercase tracking-widest text-muted-foreground block">
+                                        Toque para selecionar uma OS em andamento:
+                                    </span>
+                                    <div className="max-h-40 overflow-y-auto flex flex-wrap gap-1.5 pr-1">
+                                        {activeOSOptions.map((os) => (
+                                            <button
+                                                key={os.id}
+                                                type="button"
+                                                onClick={() => setReserveProjectInput(os.label)}
+                                                className={cn(
+                                                    "text-left px-2.5 py-1.5 rounded-xl text-[10px] font-bold border transition-all max-w-full truncate",
+                                                    reserveProjectInput === os.label
+                                                        ? "bg-amber-500 text-slate-950 border-amber-400 font-black"
+                                                        : "bg-white/[0.04] text-slate-300 border-white/10 hover:bg-amber-500/15 hover:text-amber-300 hover:border-amber-500/30"
+                                                )}
+                                            >
+                                                {os.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    <DialogFooter className="gap-2 sm:gap-2">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => setReserveModalOffcut(null)}
+                            className="rounded-xl font-black uppercase text-[10px] text-slate-400 hover:text-white"
+                        >
+                            Cancelar
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={handleConfirmReserve}
+                            className="rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black uppercase text-[11px] px-6 h-11 gap-1.5 shadow-lg shadow-amber-500/20"
+                        >
+                            <BookmarkCheck className="h-4 w-4" />
+                            Reservar Sobra
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 };
