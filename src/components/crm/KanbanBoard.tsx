@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Sale, STATUS_LABELS, SaleStatus, LeadTemperature, TEMPERATURE_LABELS } from "@/types/sale";
-import { formatCurrency, calculateLeadScore } from "@/lib/salesUtils";
+import { formatCurrency, calculateLeadScore, formatDate } from "@/lib/salesUtils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Phone, Flame, Clock, Plus, Target, MessageSquare, Calculator } from "lucide-react";
 import { differenceInDays } from "date-fns";
@@ -265,6 +265,11 @@ const KanbanBoard = ({ sales, onStatusChange, onEdit, onAddQuickSale }: KanbanBo
                       </div>
 
                       <div className="flex flex-wrap gap-1.5">
+                        {(sale.status === "fechado" || sale.status === "pos_venda") && (sale.closedDate || sale.contactDate) && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[8px] font-mono font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                            ✓ Fechado: {formatDate(sale.closedDate || sale.contactDate)}
+                          </span>
+                        )}
                         {sale.budget_id && (
                           <button
                             type="button"

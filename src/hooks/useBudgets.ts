@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
+import { getLocalDateISO } from "@/lib/salesUtils";
 import { toast } from "sonner";
 
 export interface Material {
@@ -79,7 +80,7 @@ export function useBudgets() {
         staleTime: 1000 * 60 * 5, // Cache for 5 minutes
     });
 
-    const syncBudgetToSale = async (savedBudget: any) => {
+    const syncBudgetToSale = async (savedBudget: any, options?: { forceReopen?: boolean }) => {
         try {
             let existingSale: any = null;
 
@@ -152,7 +153,9 @@ export function useBudgets() {
             } else if (savedBudget.status === 'rejeitado') {
                 saleStatus = 'nao_fechou';
             } else if (savedBudget.status === 'em_elaboracao') {
-                if (existingSale?.status === 'fechado' || existingSale?.status === 'pos_venda') {
+                if (options?.forceReopen) {
+                    saleStatus = 'negociacao';
+                } else if (existingSale?.status === 'fechado' || existingSale?.status === 'pos_venda') {
                     saleStatus = existingSale.status; // Preserva status ganho, nunca regride
                 } else if (existingSale?.status === 'prospecto' || existingSale?.status === 'contato' || existingSale?.status === 'visita') {
                     // Avança o lead para 'projeto' pois já há um orçamento elaborado
@@ -168,10 +171,10 @@ export function useBudgets() {
                 }
             }
 
-            // Mapear data de fechamento
+            // Mapear data de fechamento (sempre no fuso horário local)
             let closedDate: string | null = null;
             if (saleStatus === 'fechado' || saleStatus === 'pos_venda') {
-                closedDate = existingSale?.closed_date || new Date().toISOString().split('T')[0];
+                closedDate = existingSale?.closed_date || getLocalDateISO();
             } else {
                 closedDate = null;
             }
@@ -206,10 +209,10 @@ export function useBudgets() {
                 }
             } else {
                 // Se o cliente realmente não existia no CRM, cria a venda
-                saleData.contact_date = new Date().toISOString().split('T')[0];
+                saleData.contact_date = getLocalDateISO();
                 const expectedDate = new Date();
                 expectedDate.setDate(expectedDate.getDate() + 15);
-                saleData.expected_close_date = expectedDate.toISOString().split('T')[0];
+                saleData.expected_close_date = getLocalDateISO(expectedDate);
                 
                 const { error: insertError } = await supabase
                     .from('sales')
@@ -416,7 +419,7 @@ export function useBudgets() {
                     total_value: item.total_price,
                     client: budget.client_name,
                     supplier: "A DEFINIR", // Always start as "A DEFINIR"
-                    order_date: new Date().toISOString().split('T')[0],
+                    order_date: getLocalDateISO(),
                     status: 'pendente',
                     budget_id: budget.id // Link each order to the budget ID
                 };
@@ -449,8 +452,8 @@ export function useBudgets() {
 
             if (updateError) throw updateError;
 
-            // Sync to CRM
-            await syncBudgetToSale({ ...budget, status: 'em_elaboracao' });
+            // Sync to CRM (reabre o lead e limpa closed_date caso a aprovação seja desfeita)
+            await syncBudgetToSale({ ...budget, status: 'em_elaboracao' }, { forceReopen: true });
 
             // Remove all weekly_orders linked to this budget
             const { error: deleteError } = await supabase

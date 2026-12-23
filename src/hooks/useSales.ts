@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sale } from "@/types/sale";
+import { getLocalDateISO } from "@/lib/salesUtils";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 
@@ -46,7 +47,7 @@ export function useSales() {
   const addSaleMutation = useMutation({
     mutationFn: async (sale: Omit<Sale, "id" | "createdAt">) => {
       const isClosed = sale.status === "fechado" || sale.status === "pos_venda";
-      const closedDate = isClosed ? (sale.closedDate || new Date().toISOString().split("T")[0]) : null;
+      const closedDate = isClosed ? (sale.closedDate || getLocalDateISO()) : null;
 
       const newSale = {
         client_name: sale.clientName,
@@ -116,7 +117,7 @@ export function useSales() {
         } else if (currentSale?.closedDate) {
           updateData.closed_date = currentSale.closedDate;
         } else if (!wasClosed) {
-          updateData.closed_date = new Date().toISOString().split("T")[0];
+          updateData.closed_date = getLocalDateISO();
         } else {
           updateData.closed_date = null;
         }

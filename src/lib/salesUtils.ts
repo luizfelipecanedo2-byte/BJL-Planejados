@@ -10,9 +10,19 @@ export function formatCurrency(value: number | undefined | null): string {
   }).format(value);
 }
 
-export function formatDate(dateStr: string): string {
+export function getLocalDateISO(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function formatDate(dateStr?: string | null): string {
   if (!dateStr) return "-";
-  const [y, m, d] = dateStr.split("-");
+  const clean = String(dateStr).split("T")[0];
+  const parts = clean.split("-");
+  if (parts.length !== 3) return clean;
+  const [y, m, d] = parts;
   return `${d}/${m}/${y}`;
 }
 

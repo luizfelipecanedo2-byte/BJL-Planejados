@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Sale, SaleStatus, SaleChannel, STATUS_LABELS, CHANNEL_LABELS, LeadTemperature, TEMPERATURE_LABELS } from "@/types/sale";
+import { getLocalDateISO } from "@/lib/salesUtils";
 import {
   Dialog,
   DialogContent,
@@ -43,7 +44,7 @@ const SaleFormDialog = ({
     unitPrice: 0,
     status: "prospecto" as SaleStatus,
     channel: "" as SaleChannel | "",
-    contactDate: new Date().toISOString().split("T")[0],
+    contactDate: getLocalDateISO(),
     expectedCloseDate: "",
     notes: "",
     temperature: "morno" as LeadTemperature,
@@ -79,7 +80,7 @@ const SaleFormDialog = ({
         unitPrice: 0,
         status: "prospecto",
         channel: "",
-        contactDate: new Date().toISOString().split("T")[0],
+        contactDate: getLocalDateISO(),
         expectedCloseDate: "",
         notes: "",
         temperature: "morno",
@@ -115,7 +116,7 @@ const SaleFormDialog = ({
       if (field === "status") {
         if (value === "fechado" || value === "pos_venda") {
           if (!prev.closedDate) {
-            updated.closedDate = new Date().toISOString().split("T")[0];
+            updated.closedDate = getLocalDateISO();
           }
         } else {
           updated.closedDate = "";

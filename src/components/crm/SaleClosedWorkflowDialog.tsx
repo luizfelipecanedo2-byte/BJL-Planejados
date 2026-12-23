@@ -14,7 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { Sale } from "@/types/sale";
-import { formatCurrency } from "@/lib/salesUtils";
+import { formatCurrency, getLocalDateISO } from "@/lib/salesUtils";
 import { cn } from "@/lib/utils";
 import {
   Sparkles,
@@ -312,7 +312,7 @@ export const SaleClosedWorkflowDialog: React.FC<SaleClosedWorkflowDialogProps> =
 
         const osPayload = {
           ticket_number: ticketNum,
-          open_date: new Date().toISOString().split("T")[0],
+          open_date: getLocalDateISO(),
           client: clientForm.name.trim() || sale.clientName,
           client_id: resolvedClientId || null,
           type: "Fabricação",
@@ -357,9 +357,9 @@ export const SaleClosedWorkflowDialog: React.FC<SaleClosedWorkflowDialogProps> =
           category: "Venda de Projetos",
           subcategory: "Móveis Sob Medida",
           contact: clientForm.name.trim() || sale.clientName,
-          competence_date: new Date().toISOString().split("T")[0],
+          competence_date: getLocalDateISO(),
           due_date: inst.due,
-          payment_date: inst.paid ? new Date().toISOString().split("T")[0] : null,
+          payment_date: inst.paid ? getLocalDateISO() : null,
           status: inst.paid ? "pago" : "pendente",
           order_service: createdTicketNumber || sale.product || "Contrato CRM",
           payment_method: inst.paid ? "PIX" : "A Definir",

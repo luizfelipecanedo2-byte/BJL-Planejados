@@ -14,6 +14,8 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useBudgets, Material } from "@/hooks/useBudgets";
+import { useSales } from "@/hooks/useSales";
+import { formatDate, getLocalDateISO } from "@/lib/salesUtils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -40,6 +42,47 @@ const analysisSteps = [
 
 const Orcamento = () => {
     const { materials: allMaterials, budgets, loading, updateMaterial, addMaterial, deleteMaterial, deleteBudget, saveBudget, refreshBudgets, convertToWeeklyOrders, cancelBudgetApproval } = useBudgets();
+    const { sales } = useSales();
+
+    const closedDateByBudgetId = useMemo(() => {
+        const map = new Map<string, string>();
+        (sales || []).forEach(s => {
+            const isClosed = s.status === 'fechado' || s.status === 'pos_venda';
+            if (isClosed && s.budget_id && s.closedDate) {
+                map.set(s.budget_id, s.closedDate);
+            }
+        });
+        return map;
+    }, [sales]);
+
+    const getBudgetClosedDate = (orc: any): string | null => {
+        if (!orc) return null;
+        const isApproved = orc.status === 'aprovado' || orc.isAllChildrenApproved || orc.isPartiallyApproved;
+        if (!isApproved) return null;
+        if (orc.id && closedDateByBudgetId.has(orc.id)) {
+            return closedDateByBudgetId.get(orc.id)!;
+        }
+        if (orc.approvedChildBudgets && orc.approvedChildBudgets.length > 0) {
+            const childDates = orc.approvedChildBudgets
+                .map((c: any) => closedDateByBudgetId.get(c.id))
+                .filter(Boolean) as string[];
+            if (childDates.length > 0) {
+                return childDates.sort().reverse()[0];
+            }
+        }
+        return null;
+    };
+
+    const getCompetenceLabel = (dateStr?: string | null): string | null => {
+        if (!dateStr) return null;
+        const clean = String(dateStr).split("T")[0];
+        const parts = clean.split("-");
+        if (parts.length !== 3) return null;
+        const monthIdx = parseInt(parts[1], 10) - 1;
+        const shortMonths = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+        if (monthIdx < 0 || monthIdx > 11) return null;
+        return `${shortMonths[monthIdx]}/${parts[0]}`;
+    };
     
     // Sort materials based on custom order
     const sortedMaterials = useMemo(() => {
@@ -450,6 +493,11 @@ const Orcamento = () => {
                 const year = new Date(b.created_at).getFullYear().toString();
                 if (!isNaN(parseInt(year))) years.add(year);
             }
+            const closedDt = closedDateByBudgetId.get(b.id);
+            if (closedDt && closedDt.length >= 4) {
+                const closedYr = closedDt.slice(0, 4);
+                if (!isNaN(parseInt(closedYr))) years.add(closedYr);
+            }
         });
         
         // Add current year and the next 5 years
@@ -459,14 +507,16 @@ const Orcamento = () => {
         }
         
         return Array.from(years).sort();
-    }, [budgets]);
+    }, [budgets, closedDateByBudgetId]);
 
     const filteredBudgetsByYear = useMemo(() => {
         return budgets.filter(b => {
             if (!b.created_at) return selectedYear === "2026"; // Fallback for old data
-            return new Date(b.created_at).getFullYear().toString() === selectedYear;
+            const createdYear = new Date(b.created_at).getFullYear().toString();
+            const closedYear = closedDateByBudgetId.get(b.id)?.slice(0, 4);
+            return createdYear === selectedYear || (b.status === 'aprovado' && closedYear === selectedYear);
         });
-    }, [budgets, selectedYear]);
+    }, [budgets, selectedYear, closedDateByBudgetId]);
 
     // Organiza orçamentos unificados como "Pastas" contendo os orçamentos individuais e materiais somados
     const organizedBudgetsByYear = useMemo(() => {
@@ -1623,8 +1673,9 @@ const Orcamento = () => {
                 unitPrice: child.total_value,
                 totalValue: child.total_value,
                 status: "fechado",
-                contactDate: new Date().toISOString().split('T')[0],
-                expectedCloseDate: new Date().toISOString().split('T')[0],
+                contactDate: getLocalDateISO(),
+                expectedCloseDate: getLocalDateISO(),
+                closedDate: getLocalDateISO(),
                 notes: child.notes || "",
                 createdAt: child.created_at,
                 budget_id: child.id
@@ -1669,8 +1720,9 @@ const Orcamento = () => {
                 unitPrice: orc.total_value,
                 totalValue: orc.total_value,
                 status: "fechado",
-                contactDate: new Date().toISOString().split('T')[0],
-                expectedCloseDate: new Date().toISOString().split('T')[0],
+                contactDate: getLocalDateISO(),
+                expectedCloseDate: getLocalDateISO(),
+                closedDate: getLocalDateISO(),
                 notes: orc.notes || "",
                 createdAt: orc.created_at,
                 budget_id: orc.id
@@ -2803,9 +2855,16 @@ const Orcamento = () => {
                                                                             </span>
                                                                             <div>
                                                                                 <span className="font-black text-xs uppercase text-foreground block">{orc.project_name}</span>
-                                                                                <span className="text-[10px] text-muted-foreground font-medium">
-                                                                                    {new Date(orc.created_at).toLocaleDateString('pt-BR')}
-                                                                                </span>
+                                                                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                                                                    <span className="text-[10px] text-muted-foreground font-medium">
+                                                                                        Orçado: {new Date(orc.created_at).toLocaleDateString('pt-BR')}
+                                                                                    </span>
+                                                                                    {getBudgetClosedDate(orc) && (
+                                                                                        <span className="text-[9px] font-black text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 rounded-md">
+                                                                                            ✓ Fechado: {formatDate(getBudgetClosedDate(orc))}
+                                                                                        </span>
+                                                                                    )}
+                                                                                </div>
                                                                             </div>
                                                                         </div>
 
@@ -3026,9 +3085,32 @@ const Orcamento = () => {
                                                             </div>
                                                         </td>
                                                         <td className="px-8 py-6">
-                                                            <div className="flex items-center gap-2 text-muted-foreground/70 font-bold text-[11px]">
-                                                                {new Date(orc.created_at).toLocaleDateString('pt-BR')}
-                                                            </div>
+                                                            {(() => {
+                                                                const closedDt = getBudgetClosedDate(orc);
+                                                                const compLabel = getCompetenceLabel(closedDt);
+                                                                if (closedDt) {
+                                                                    return (
+                                                                        <div className="flex flex-col gap-1">
+                                                                            <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-400 whitespace-nowrap">
+                                                                                ✓ Fechado: {formatDate(closedDt)}
+                                                                            </span>
+                                                                            {compLabel && (
+                                                                                <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 w-fit">
+                                                                                    Comissão: {compLabel}
+                                                                                </span>
+                                                                            )}
+                                                                            <span className="text-[10px] text-muted-foreground/60 font-semibold whitespace-nowrap">
+                                                                                Orçado: {new Date(orc.created_at).toLocaleDateString('pt-BR')}
+                                                                            </span>
+                                                                        </div>
+                                                                    );
+                                                                }
+                                                                return (
+                                                                    <div className="flex items-center gap-2 text-muted-foreground/70 font-bold text-[11px]">
+                                                                        {new Date(orc.created_at).toLocaleDateString('pt-BR')}
+                                                                    </div>
+                                                                );
+                                                            })()}
                                                         </td>
                                                         <td className="px-8 py-6 text-right">
                                                             {getStatusBadge(orc.status, orc)}
@@ -3274,6 +3356,9 @@ const Orcamento = () => {
                                                                                                         </div>
                                                                                                         <span className="text-[10px] text-slate-400 font-semibold block mt-1">
                                                                                                             {(child.budget_items || []).filter((i: any) => i.budget_materials?.category !== 'SERVICOS').length} itens de material • {child.days_estimated || 1} dia(s) prod.
+                                                                                                            {getBudgetClosedDate(child) && (
+                                                                                                                <span className="text-emerald-400 font-bold"> • Fechado em {formatDate(getBudgetClosedDate(child))}</span>
+                                                                                                            )}
                                                                                                         </span>
                                                                                                     </div>
 
@@ -3492,7 +3577,12 @@ const Orcamento = () => {
                                                     )}
                                                     <div className="flex flex-col">
                                                         <span className="font-black text-[13px] uppercase text-foreground leading-tight">{orc.client_name}</span>
-                                                        <span className="text-[9px] font-black text-muted-foreground uppercase tracking-widest opacity-40">Ref: #{getBudgetNumber(orc)}</span>
+                                                        <span className="text-[9px] font-black text-muted-foreground uppercase tracking-widest opacity-40">Ref: #{getBudgetNumber(orc)} • Orçado {new Date(orc.created_at).toLocaleDateString('pt-BR')}</span>
+                                                        {getBudgetClosedDate(orc) && (
+                                                            <span className="text-[9px] font-black text-emerald-400 uppercase tracking-wider mt-0.5">
+                                                                ✓ Fechado: {formatDate(getBudgetClosedDate(orc))} ({getCompetenceLabel(getBudgetClosedDate(orc))})
+                                                            </span>
+                                                        )}
                                                     </div>
                                                 </div>
                                                 {getStatusBadge(orc.status, orc)}

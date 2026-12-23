@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useSales } from "@/hooks/useSales";
 import { Sale, STATUS_LABELS, CHANNEL_LABELS, TEMPERATURE_LABELS } from "@/types/sale";
-import { formatCurrency } from "@/lib/salesUtils";
+import { formatCurrency, getLocalDateISO } from "@/lib/salesUtils";
 import { cn } from "@/lib/utils";
 import Dashboard from "@/components/crm/Dashboard";
 import SalesTable from "@/components/crm/SalesTable";
@@ -311,10 +311,12 @@ const Index = () => {
       `;
     }
 
-    // Sort targetSales chronologically
+    // Sort targetSales chronologically (usa closedDate para vendas fechadas)
     const sortedSales = [...targetSales].sort((a, b) => {
-      const dateA = new Date(a.contactDate || a.createdAt).getTime();
-      const dateB = new Date(b.contactDate || b.createdAt).getTime();
+      const aClosed = a.status === "fechado" || a.status === "pos_venda";
+      const bClosed = b.status === "fechado" || b.status === "pos_venda";
+      const dateA = new Date((aClosed ? a.closedDate : null) || a.contactDate || a.createdAt).getTime();
+      const dateB = new Date((bClosed ? b.closedDate : null) || b.contactDate || b.createdAt).getTime();
       return dateB - dateA;
     });
 
@@ -341,10 +343,14 @@ const Index = () => {
           ? `<span class="client-phone">📞 ${sale.clientPhone}</span>` 
           : `<span style="color: #cbd5e1;">-</span>`;
 
-        const dateDisplay = formatDateBr(sale.contactDate || sale.createdAt);
-        const expectedDateDisplay = sale.expectedCloseDate 
-          ? `<div class="expected-date">Prev: ${formatDateBr(sale.expectedCloseDate)}</div>` 
-          : "";
+        const dateDisplay = isClosed
+          ? `<span style="color: #15803d; font-weight: 800;">✓ ${formatDateBr(sale.closedDate || sale.contactDate || sale.createdAt)}</span>`
+          : formatDateBr(sale.contactDate || sale.createdAt);
+        const expectedDateDisplay = isClosed
+          ? `<div class="expected-date" style="color: #64748b;">Orçado: ${formatDateBr(sale.contactDate || sale.createdAt)}</div>`
+          : sale.expectedCloseDate
+            ? `<div class="expected-date">Prev: ${formatDateBr(sale.expectedCloseDate)}</div>`
+            : "";
 
         const clientProf = sale.clientProfession 
           ? `<div class="client-prof">${sale.clientProfession}</div>` 
@@ -720,8 +726,8 @@ const Index = () => {
         <table class="report-table">
           <thead>
             <tr>
-              <th style="width: 11%">Data / Prev.</th>
-              <th style="width: 20%">Cliente</th>
+              <th style="width: 12%">Data / Fechamento</th>
+              <th style="width: 19%">Cliente</th>
               <th style="width: 15%">Telefone / Contato</th>
               <th style="width: 18%">Produto / Ambientes</th>
               <th style="width: 10%">Canal</th>
@@ -778,7 +784,7 @@ const Index = () => {
         channel: "",
         clientPhone: "",
         clientEmail: "",
-        contactDate: new Date().toISOString().split("T")[0],
+        contactDate: getLocalDateISO(),
         expectedCloseDate: "",
         notes: "",
         temperature: "morno"

@@ -172,10 +172,21 @@ const SalesTable = ({
                   </span>
                 </div>
                 <div className="flex flex-col gap-1 text-right">
-                  <span className="text-[8px] font-black uppercase tracking-[0.2em] text-primary/40 text-luxury">Previsão</span>
-                  <span className="text-[11px] font-bold text-emerald-500 text-luxury">
-                    {formatDate(sale.expectedCloseDate)}
-                  </span>
+                  {sale.status === "fechado" || sale.status === "pos_venda" ? (
+                    <>
+                      <span className="text-[8px] font-black uppercase tracking-[0.2em] text-emerald-400 text-luxury">Fechado em</span>
+                      <span className="text-[11px] font-black text-emerald-400 text-luxury">
+                        ✓ {formatDate(sale.closedDate || sale.contactDate)}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-[8px] font-black uppercase tracking-[0.2em] text-primary/40 text-luxury">Previsão</span>
+                      <span className="text-[11px] font-bold text-amber-400/90 text-luxury">
+                        {formatDate(sale.expectedCloseDate)}
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -216,7 +227,7 @@ const SalesTable = ({
               <TableHead>Status</TableHead>
               <TableHead>Canal</TableHead>
               <TableHead>Contato</TableHead>
-              <TableHead>Previsão</TableHead>
+              <TableHead>Previsão / Fechamento</TableHead>
               <TableHead className="text-right pr-10">Ações</TableHead>
             </TableRow>
           </TableHeader>
@@ -311,8 +322,21 @@ const SalesTable = ({
                   <TableCell className="text-[11px] font-bold text-luxury opacity-70">
                     {formatDate(sale.contactDate)}
                   </TableCell>
-                  <TableCell className="text-[11px] font-bold text-emerald-500 text-luxury">
-                    {formatDate(sale.expectedCloseDate)}
+                  <TableCell className="text-[11px] font-bold text-luxury">
+                    {sale.status === "fechado" || sale.status === "pos_venda" ? (
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-emerald-400 font-black whitespace-nowrap">
+                          ✓ {formatDate(sale.closedDate || sale.contactDate)}
+                        </span>
+                        <span className="text-[9px] uppercase tracking-wider text-emerald-400/75 font-black">
+                          Fechado
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-amber-400/80">
+                        {formatDate(sale.expectedCloseDate)}
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className="text-right pr-6">
                     <div className="flex items-center justify-end gap-1">
