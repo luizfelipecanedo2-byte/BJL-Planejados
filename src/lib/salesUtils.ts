@@ -27,17 +27,20 @@ export function formatDate(dateStr?: string | null): string {
 }
 
 export function getMetrics(sales: Sale[]) {
+  const isWon = (status: SaleStatus) => status === "fechado" || status === "pos_venda";
+  const isLost = (status: SaleStatus) => status === "nao_fechou" || status === "congelado";
+
   const totalRevenue = sales
-    .filter((s) => s.status === "fechado")
+    .filter((s) => isWon(s.status))
     .reduce((sum, s) => sum + s.totalValue, 0);
 
   const pipelineValue = sales
-    .filter((s) => !["fechado", "nao_fechou", "pos_venda"].includes(s.status))
+    .filter((s) => !isWon(s.status) && !isLost(s.status))
     .reduce((sum, s) => sum + s.totalValue, 0);
 
   const totalSales = sales.length;
-  const closedSales = sales.filter((s) => s.status === "fechado").length;
-  const lostSales = sales.filter((s) => s.status === "nao_fechou").length;
+  const closedSales = sales.filter((s) => isWon(s.status)).length;
+  const lostSales = sales.filter((s) => isLost(s.status)).length;
   const conversionRate =
     totalSales > 0
       ? Math.round((closedSales / totalSales) * 100)

@@ -786,7 +786,7 @@ const Financeiro = () => {
   const [selectedYear, setSelectedYear] = useState<string>("2026");
   const [selectedDREYear, setSelectedDREYear] = useState<string>("2026");
   const [dreRegime, setDreRegime] = useState<'competence' | 'cash'>('competence');
-  const [selectedDashMonth, setSelectedDashMonth] = useState<number | 'anual'>(new Date().getMonth());
+  const [selectedDashMonth, setSelectedDashMonth] = useState<number | 'anual' | 'q4' | 'h2'>('q4');
 
   // Conciliation State
   const [selectedAccount, setSelectedAccount] = useState<string>("itau");
@@ -1063,7 +1063,7 @@ const Financeiro = () => {
       });
 
       const income = monthlyTrans
-        .filter(t => t.type === 'income' && t.category !== 'Transferência')
+        .filter(t => t.type === 'income' && t.category !== 'Transferência' && t.category !== 'Empréstimos e Financiamentos')
         .reduce((acc, t) => acc + t.amount, 0);
 
       const expense = monthlyTrans
@@ -1087,7 +1087,7 @@ const Financeiro = () => {
         const date = new Date(t.dueDate);
         return date.getMonth() === index && date.getFullYear() === parseInt(selectedYear);
       });
-      const income = monthlyTrans.filter(t => t.type === 'income' && t.category !== 'Transferência').reduce((acc, t) => acc + t.amount, 0);
+      const income = monthlyTrans.filter(t => t.type === 'income' && t.category !== 'Transferência' && t.category !== 'Empréstimos e Financiamentos').reduce((acc, t) => acc + t.amount, 0);
       const expense = monthlyTrans.filter(t => t.type === 'expense' && t.category !== 'Transferência').reduce((acc, t) => acc + t.amount, 0);
       const monthlyBalance = income - expense;
       currentBalance += monthlyBalance;
@@ -1385,17 +1385,21 @@ const Financeiro = () => {
   }, [transactions, selectedDREYear, dreRegime, dreData.netRevenue, dreData.depreciation, dreData.monthlyDepreciation, assets]);
 
   const currentSummary = useMemo(() => {
-    const isAnual = selectedDashMonth === 'anual';
-    const currentMonth = !isAnual ? Number(selectedDashMonth) : -1;
     const currentYear = parseInt(selectedYear);
+    const matchesPeriodMonth = (m: number) => {
+      if (selectedDashMonth === 'anual') return true;
+      if (selectedDashMonth === 'q4') return m >= 9 && m <= 11;
+      if (selectedDashMonth === 'h2') return m >= 6 && m <= 11;
+      return m === Number(selectedDashMonth);
+    };
 
-    // Filtro por Mês/Ano (Data de Movimentação de Caixa)
+    // Filtro por Período/Ano (Data de Movimentação de Caixa)
     const currentMonthTransactions = transactions.filter(t => {
       const date = new Date(t.paymentDate || t.dueDate);
-      return date.getFullYear() === currentYear && (isAnual || date.getMonth() === currentMonth);
+      return date.getFullYear() === currentYear && matchesPeriodMonth(date.getMonth());
     });
 
-    const entradaMes = currentMonthTransactions.filter(t => t.type === 'income' && t.status === 'paid' && t.category !== 'Transferência').reduce((acc, t) => acc + t.amount, 0);
+    const entradaMes = currentMonthTransactions.filter(t => t.type === 'income' && t.status === 'paid' && t.category !== 'Transferência' && t.category !== 'Empréstimos e Financiamentos').reduce((acc, t) => acc + t.amount, 0);
     const saidaMes = currentMonthTransactions.filter(t => t.type === 'expense' && t.status === 'paid' && t.category !== 'Transferência').reduce((acc, t) => acc + t.amount, 0);
     const saldoMes = entradaMes - saidaMes;
 
@@ -1404,19 +1408,19 @@ const Financeiro = () => {
     // Faturamento (Competência)
     const receitaBrutaMes = transactions.filter(t => {
       const date = new Date(t.dueDate);
-      return t.type === 'income' && t.category !== 'Transferência' && t.category !== 'Empréstimos e Financiamentos' && date.getFullYear() === currentYear && (isAnual || date.getMonth() === currentMonth);
+      return t.type === 'income' && t.category !== 'Transferência' && t.category !== 'Empréstimos e Financiamentos' && date.getFullYear() === currentYear && matchesPeriodMonth(date.getMonth());
     }).reduce((acc, t) => acc + t.amount, 0);
 
     // Gastos Totais (Competência)
     const gastosMes = transactions.filter(t => {
       const date = new Date(t.dueDate);
-      return t.type === 'expense' && t.category !== 'Transferência' && date.getFullYear() === currentYear && (isAnual || date.getMonth() === currentMonth);
+      return t.type === 'expense' && t.category !== 'Transferência' && date.getFullYear() === currentYear && matchesPeriodMonth(date.getMonth());
     }).reduce((acc, t) => acc + t.amount, 0);
 
     const resultadoMes = receitaBrutaMes - gastosMes;
 
     const accountsPayable = currentMonthTransactions.filter(t => t.type === 'expense' && t.status === 'pending' && t.category !== 'Transferência').reduce((acc, t) => acc + t.amount, 0);
-    const accountsReceivable = currentMonthTransactions.filter(t => t.type === 'income' && t.status === 'pending' && t.category !== 'Transferência').reduce((acc, t) => acc + t.amount, 0);
+    const accountsReceivable = currentMonthTransactions.filter(t => t.type === 'income' && t.status === 'pending' && t.category !== 'Transferência' && t.category !== 'Empréstimos e Financiamentos').reduce((acc, t) => acc + t.amount, 0);
     const projectedBalance = (entradaMes + accountsReceivable) - (saidaMes + accountsPayable);
 
     // Fluxo do Dia de Hoje
@@ -1443,35 +1447,46 @@ const Financeiro = () => {
   }, [transactions, selectedDashMonth, selectedYear]);
 
   const previousSummary = useMemo(() => {
-    const isAnual = selectedDashMonth === 'anual';
-    const currentMonth = !isAnual ? Number(selectedDashMonth) : -1;
     const currentYear = parseInt(selectedYear);
-
-    let prevMonth = currentMonth - 1;
     let prevYear = currentYear;
+    let matchesPrevMonth = (_m: number) => true;
 
-    if (!isAnual && prevMonth < 0) {
-      prevMonth = 11;
+    if (selectedDashMonth === 'anual') {
       prevYear = currentYear - 1;
-    } else if (isAnual) {
-      prevYear = currentYear - 1;
+      matchesPrevMonth = () => true;
+    } else if (selectedDashMonth === 'q4') {
+      // 4º Tri (Out-Dez) compara com 3º Tri (Jul-Set) do mesmo ano
+      prevYear = currentYear;
+      matchesPrevMonth = (m: number) => m >= 6 && m <= 8;
+    } else if (selectedDashMonth === 'h2') {
+      // 2º Semestre (Jul-Dez) compara com 1º Semestre (Jan-Jun) do mesmo ano
+      prevYear = currentYear;
+      matchesPrevMonth = (m: number) => m >= 0 && m <= 5;
+    } else {
+      let prevMonth = Number(selectedDashMonth) - 1;
+      if (prevMonth < 0) {
+        prevMonth = 11;
+        prevYear = currentYear - 1;
+      }
+      const targetPrev = prevMonth;
+      matchesPrevMonth = (m: number) => m === targetPrev;
     }
 
     // Filtragem por Competência (DRE/Vendas)
     const prevTransactionsCompetence = transactions.filter(t => {
       const date = new Date(t.dueDate);
-      return date.getFullYear() === prevYear && (isAnual || date.getMonth() === prevMonth);
+      return date.getFullYear() === prevYear && matchesPrevMonth(date.getMonth());
     });
 
     // Filtragem por Caixa (Pagamentos Realizados)
     const prevTransactionsCash = transactions.filter(t => {
       const date = new Date(t.paymentDate || t.dueDate);
-      return date.getFullYear() === prevYear && (isAnual || date.getMonth() === prevMonth);
+      return date.getFullYear() === prevYear && matchesPrevMonth(date.getMonth());
     });
 
     const receitaBrutaMes = prevTransactionsCompetence.filter(t => t.type === 'income' && t.category !== 'Transferência' && t.category !== 'Empréstimos e Financiamentos').reduce((acc, t) => acc + t.amount, 0);
     const gastosMes = prevTransactionsCompetence.filter(t => t.type === 'expense' && t.category !== 'Transferência').reduce((acc, t) => acc + t.amount, 0);
-    const entradaMes = prevTransactionsCash.filter(t => t.type === 'income' && t.status === 'paid' && t.category !== 'Transferência').reduce((acc, t) => acc + t.amount, 0);
+    const entradaMes = prevTransactionsCash.filter(t => t.type === 'income' && t.status === 'paid' && t.category !== 'Transferência' && t.category !== 'Empréstimos e Financiamentos').reduce((acc, t) => acc + t.amount, 0);
     const saidaMes = prevTransactionsCash.filter(t => t.type === 'expense' && t.status === 'paid' && t.category !== 'Transferência').reduce((acc, t) => acc + t.amount, 0);
 
     return {
@@ -1488,13 +1503,18 @@ const Financeiro = () => {
   }, [transactions, selectedDashMonth, selectedYear]);
 
   const topClients = useMemo(() => {
-    const isAnual = selectedDashMonth === 'anual';
-    const currentMonth = !isAnual ? Number(selectedDashMonth) : -1;
     const currentYear = parseInt(selectedYear);
+    const matchesPeriodMonth = (m: number) => {
+      if (selectedDashMonth === 'anual') return true;
+      if (selectedDashMonth === 'q4') return m >= 9 && m <= 11;
+      if (selectedDashMonth === 'h2') return m >= 6 && m <= 11;
+      return m === Number(selectedDashMonth);
+    };
 
     const periodIncome = transactions.filter(t => {
+      if (t.type !== 'income' || t.category === 'Transferência' || t.category === 'Empréstimos e Financiamentos') return false;
       const date = new Date(t.dueDate);
-      return t.type === 'income' && date.getFullYear() === currentYear && (isAnual || date.getMonth() === currentMonth);
+      return date.getFullYear() === currentYear && matchesPeriodMonth(date.getMonth());
     });
 
     const clientTotals: Record<string, number> = {};

@@ -74,6 +74,9 @@ const ServiceExpensesTab = ({
     const [searchTerm, setSearchTerm] = useState("");
     const [marginFilter, setMarginFilter] = useState<'all' | 'healthy' | 'warning' | 'danger'>('all');
     const [onlyOS33Plus, setOnlyOS33Plus] = useState<boolean>(true);
+    const [periodFilter, setPeriodFilter] = useState<'all' | 'q4' | 'h2' | 'year'>('all');
+    const [selectedPeriodYear, setSelectedPeriodYear] = useState<number>(() => new Date().getFullYear());
+    const [sortMode, setSortMode] = useState<'os_desc' | 'profit_desc' | 'margin_asc'>('os_desc');
     const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
     const [showChart, setShowChart] = useState<boolean>(true);
 
@@ -81,20 +84,57 @@ const ServiceExpensesTab = ({
         setExpandedIds(prev => ({ ...prev, [id]: !prev[id] }));
     };
 
-    // Obras contabilizadas: OS 33 para cima
+    const parseExpenseDate = (e: ServiceExpense): Date | null => {
+        if (e.createdAt) {
+            const d = e.createdAt instanceof Date ? e.createdAt : new Date(e.createdAt);
+            if (!isNaN(d.getTime())) return d;
+        }
+        const firstItemDate = e.autoItems?.[0]?.date;
+        if (firstItemDate) {
+            if (/^\d{2}\/\d{2}\/\d{4}$/.test(firstItemDate)) {
+                const [dd, mm, yyyy] = firstItemDate.split("/");
+                const parsed = new Date(Number(yyyy), Number(mm) - 1, Number(dd), 12, 0, 0);
+                if (!isNaN(parsed.getTime())) return parsed;
+            }
+            const d2 = new Date(firstItemDate);
+            if (!isNaN(d2.getTime())) return d2;
+        }
+        return null;
+    };
+
+    const matchesPeriod = (e: ServiceExpense): boolean => {
+        if (periodFilter === 'all') return true;
+        const d = parseExpenseDate(e);
+        if (!d) return false;
+        if (d.getFullYear() !== selectedPeriodYear) return false;
+        const m = d.getMonth();
+        if (periodFilter === 'q4') return m >= 9 && m <= 11;
+        if (periodFilter === 'h2') return m >= 6 && m <= 11;
+        return true;
+    };
+
+    // Obras contabilizadas na base ativa (respeitando OS 33+ e o Período selecionado)
     const os33PlusExpenses = useMemo(
         () => serviceExpenses.filter(isOS33OrAbove),
         [serviceExpenses]
     );
 
-    // Radar Metrics calculados da OS 33 para cima
+    const scopedBaseExpenses = useMemo(() => {
+        return serviceExpenses.filter(e => {
+            if (onlyOS33Plus && !isOS33OrAbove(e)) return false;
+            if (!matchesPeriod(e)) return false;
+            return true;
+        });
+    }, [serviceExpenses, onlyOS33Plus, periodFilter, selectedPeriodYear]);
+
+    // Radar Metrics calculados sobre o escopo selecionado (OS 33+ e Período)
     const radarMetrics = useMemo(() => {
         let healthy = 0;
         let warning = 0;
         let danger = 0;
         let totalMaterials = 0;
 
-        os33PlusExpenses.forEach(e => {
+        scopedBaseExpenses.forEach(e => {
             totalMaterials += e.spentValue;
             const isEstoque = e.clientName.includes("ESTOQUE");
             if (!isEstoque && e.serviceValue > 0) {
@@ -106,14 +146,10 @@ const ServiceExpensesTab = ({
         });
 
         return { healthy, warning, danger, totalMaterials };
-    }, [os33PlusExpenses]);
+    }, [scopedBaseExpenses]);
 
     const filteredExpenses = useMemo(() => {
-        return serviceExpenses.filter(e => {
-            if (onlyOS33Plus && !isOS33OrAbove(e)) {
-                return false;
-            }
-
+        const list = scopedBaseExpenses.filter(e => {
             // Filtro por texto
             if (searchTerm.trim()) {
                 const term = searchTerm.toLowerCase().trim();
@@ -136,16 +172,28 @@ const ServiceExpensesTab = ({
 
             return true;
         });
-    }, [serviceExpenses, onlyOS33Plus, searchTerm, marginFilter]);
 
-    // Somas principais sempre da OS 33 para cima
+        if (sortMode === 'profit_desc') {
+            return [...list].sort((a, b) => (b.serviceValue - b.spentValue) - (a.serviceValue - a.spentValue));
+        }
+        if (sortMode === 'margin_asc') {
+            return [...list].sort((a, b) => {
+                const ratioA = a.serviceValue > 0 ? (a.spentValue / a.serviceValue) : (a.spentValue > 0 ? 999 : 0);
+                const ratioB = b.serviceValue > 0 ? (b.spentValue / b.serviceValue) : (b.spentValue > 0 ? 999 : 0);
+                return ratioB - ratioA;
+            });
+        }
+        return list;
+    }, [scopedBaseExpenses, searchTerm, marginFilter, sortMode]);
+
+    // Somas principais respeitando o período selecionado (ex: 4º Trimestre Out-Dez)
     const totalRevenue = useMemo(
-        () => os33PlusExpenses.reduce((acc, e) => acc + e.serviceValue, 0),
-        [os33PlusExpenses]
+        () => scopedBaseExpenses.reduce((acc, e) => acc + e.serviceValue, 0),
+        [scopedBaseExpenses]
     );
     const totalCosts = useMemo(
-        () => os33PlusExpenses.reduce((acc, e) => acc + e.spentValue, 0),
-        [os33PlusExpenses]
+        () => scopedBaseExpenses.reduce((acc, e) => acc + e.spentValue, 0),
+        [scopedBaseExpenses]
     );
     const totalGrossProfit = totalRevenue - totalCosts;
     const avgMarginPct = totalRevenue > 0 ? ((totalGrossProfit / totalRevenue) * 100).toFixed(1) : "0.0";
@@ -318,15 +366,15 @@ const ServiceExpensesTab = ({
                 </div>
             </div>
 
-            {/* 3 KPI Cards: Valor Total das Obras | Custos de Produção Total | Lucro para Ver a Margem (OS 33 para cima) */}
+            {/* 3 KPI Cards: Valor Total das Obras | Custos de Produção Total | Lucro para Ver a Margem */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                 <NextGenKpiCard
                     title="Valor Total das Obras"
                     value={formatCurrency(totalRevenue)}
-                    change={`${os33PlusExpenses.length} Obras (OS 33+)`}
+                    change={`${scopedBaseExpenses.length} Obras no Filtro`}
                     isPositive={true}
                     sparklineData={[35, 42, 48, 58, 65, 75, 88]}
-                    subtitle="Soma das obras da OS 33 para cima"
+                    subtitle={periodFilter === 'q4' ? `4º Trimestre (Out–Dez/${selectedPeriodYear})` : periodFilter === 'h2' ? `2º Semestre (Jul–Dez/${selectedPeriodYear})` : periodFilter === 'year' ? `Ano ${selectedPeriodYear}` : "Soma das obras filtradas"}
                     variant="emerald"
                 />
 
@@ -421,62 +469,167 @@ const ServiceExpensesTab = ({
                 </div>
             )}
 
-            {/* Barra de Busca e Filtros */}
-            <div className="flex flex-col sm:flex-row items-center gap-3 executive-card border-metallic p-3.5 rounded-2xl">
-                <div className="flex items-center gap-2 flex-1 w-full">
-                    <Search className="h-4 w-4 text-muted-foreground ml-2 shrink-0" />
-                    <Input
-                        placeholder="Buscar por cliente, OS, ambiente ou descrição de material/rateio..."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="border-none bg-transparent focus-visible:ring-0 text-xs shadow-none flex-1"
-                    />
-                    {searchTerm && (
-                        <Button variant="ghost" size="sm" onClick={() => setSearchTerm("")} className="text-xs h-7">
-                            Limpar
-                        </Button>
-                    )}
+            {/* Barra de Busca, Período de Fim de Ano e Ordenação de Margem */}
+            <div className="executive-card border-metallic p-4 rounded-2xl space-y-3">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-white/10">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-mono font-black uppercase tracking-wider text-amber-300 mr-1 flex items-center gap-1">
+                            <Calendar className="h-3.5 w-3.5" /> Período das OS:
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => setPeriodFilter('all')}
+                            className={cn(
+                                "px-3 py-1.5 rounded-lg text-[10px] font-mono font-black uppercase transition-all border",
+                                periodFilter === 'all'
+                                    ? "bg-primary text-primary-foreground border-primary shadow"
+                                    : "bg-white/5 text-muted-foreground border-white/10 hover:text-white"
+                            )}
+                        >
+                            Histórico Geral
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setPeriodFilter('q4')}
+                            className={cn(
+                                "px-3 py-1.5 rounded-lg text-[10px] font-mono font-black uppercase transition-all border",
+                                periodFilter === 'q4'
+                                    ? "bg-amber-500 text-black border-amber-400 shadow"
+                                    : "bg-amber-500/10 text-amber-300 border-amber-500/30 hover:bg-amber-500/20"
+                            )}
+                        >
+                            🔥 4º Tri (Out–Dez/{selectedPeriodYear})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setPeriodFilter('h2')}
+                            className={cn(
+                                "px-3 py-1.5 rounded-lg text-[10px] font-mono font-black uppercase transition-all border",
+                                periodFilter === 'h2'
+                                    ? "bg-primary text-primary-foreground border-primary shadow"
+                                    : "bg-white/5 text-muted-foreground border-white/10 hover:text-white"
+                            )}
+                        >
+                            2º Semestre ({selectedPeriodYear})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setPeriodFilter('year')}
+                            className={cn(
+                                "px-3 py-1.5 rounded-lg text-[10px] font-mono font-black uppercase transition-all border",
+                                periodFilter === 'year'
+                                    ? "bg-primary text-primary-foreground border-primary shadow"
+                                    : "bg-white/5 text-muted-foreground border-white/10 hover:text-white"
+                            )}
+                        >
+                            Ano {selectedPeriodYear}
+                        </button>
+                        {periodFilter !== 'all' && (
+                            <select
+                                value={selectedPeriodYear}
+                                onChange={(e) => setSelectedPeriodYear(Number(e.target.value))}
+                                className="h-7 rounded-lg bg-black/50 border border-white/15 text-[10px] font-mono font-bold text-amber-300 px-2"
+                            >
+                                <option value={2025}>2025</option>
+                                <option value={2026}>2026</option>
+                                <option value={2027}>2027</option>
+                            </select>
+                        )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-mono font-bold uppercase text-muted-foreground mr-1">
+                            Ordenar Gráfico/Lista:
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => setSortMode('os_desc')}
+                            className={cn(
+                                "px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase transition-all",
+                                sortMode === 'os_desc' ? "bg-white/15 text-white border border-white/25" : "bg-white/5 text-muted-foreground hover:text-white"
+                            )}
+                        >
+                            Nº OS
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setSortMode('profit_desc')}
+                            className={cn(
+                                "px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase transition-all",
+                                sortMode === 'profit_desc' ? "bg-emerald-500 text-black font-black" : "bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                            )}
+                        >
+                            🏆 Maior Lucro
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setSortMode('margin_asc')}
+                            className={cn(
+                                "px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase transition-all",
+                                sortMode === 'margin_asc' ? "bg-rose-500 text-white font-black" : "bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                            )}
+                        >
+                            ⚠️ Maior Estouro (%)
+                        </button>
+                    </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                        type="button"
-                        variant={onlyOS33Plus ? "default" : "outline"}
-                        size="sm"
-                        onClick={() => setOnlyOS33Plus(true)}
-                        className={cn(
-                            "h-8 text-[10px] font-black uppercase tracking-wider rounded-lg gap-1.5",
-                            onlyOS33Plus && "bg-emerald-600 hover:bg-emerald-500 text-white"
-                        )}
-                    >
-                        <Filter className="h-3 w-3" />
-                        OS 33 para cima ({os33PlusExpenses.length})
-                    </Button>
-                    <Button
-                        type="button"
-                        variant={!onlyOS33Plus ? "default" : "outline"}
-                        size="sm"
-                        onClick={() => setOnlyOS33Plus(false)}
-                        className="h-8 text-[10px] font-black uppercase tracking-wider rounded-lg"
-                    >
-                        Ver Todas ({serviceExpenses.length})
-                    </Button>
-
-                    {marginFilter !== 'all' && (
-                        <>
-                            <Badge className={cn(
-                                "text-[10px] font-bold uppercase",
-                                marginFilter === 'healthy' ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" :
-                                marginFilter === 'warning' ? "bg-amber-500/20 text-amber-400 border-amber-500/30" :
-                                "bg-rose-500/20 text-rose-400 border-rose-500/30"
-                            )}>
-                                {marginFilter === 'healthy' ? 'Margem Saudável' : marginFilter === 'warning' ? 'Margem Atenção' : 'Risco de Prejuízo'}
-                            </Badge>
-                            <Button variant="ghost" size="sm" onClick={() => setMarginFilter('all')} className="text-xs h-6 px-1">
-                                ✕
+                <div className="flex flex-col sm:flex-row items-center gap-3">
+                    <div className="flex items-center gap-2 flex-1 w-full">
+                        <Search className="h-4 w-4 text-muted-foreground ml-2 shrink-0" />
+                        <Input
+                            placeholder="Buscar por cliente, OS, ambiente ou descrição de material/rateio..."
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            className="border-none bg-transparent focus-visible:ring-0 text-xs shadow-none flex-1"
+                        />
+                        {searchTerm && (
+                            <Button variant="ghost" size="sm" onClick={() => setSearchTerm("")} className="text-xs h-7">
+                                Limpar
                             </Button>
-                        </>
-                    )}
+                        )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                            type="button"
+                            variant={onlyOS33Plus ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => setOnlyOS33Plus(true)}
+                            className={cn(
+                                "h-8 text-[10px] font-black uppercase tracking-wider rounded-lg gap-1.5",
+                                onlyOS33Plus && "bg-emerald-600 hover:bg-emerald-500 text-white"
+                            )}
+                        >
+                            <Filter className="h-3 w-3" />
+                            OS 33 para cima ({os33PlusExpenses.length})
+                        </Button>
+                        <Button
+                            type="button"
+                            variant={!onlyOS33Plus ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => setOnlyOS33Plus(false)}
+                            className="h-8 text-[10px] font-black uppercase tracking-wider rounded-lg"
+                        >
+                            Ver Todas ({serviceExpenses.length})
+                        </Button>
+
+                        {marginFilter !== 'all' && (
+                            <>
+                                <Badge className={cn(
+                                    "text-[10px] font-bold uppercase",
+                                    marginFilter === 'healthy' ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" :
+                                    marginFilter === 'warning' ? "bg-amber-500/20 text-amber-400 border-amber-500/30" :
+                                    "bg-rose-500/20 text-rose-400 border-rose-500/30"
+                                )}>
+                                    {marginFilter === 'healthy' ? 'Margem Saudável' : marginFilter === 'warning' ? 'Margem Atenção' : 'Risco de Prejuízo'}
+                                </Badge>
+                                <Button variant="ghost" size="sm" onClick={() => setMarginFilter('all')} className="text-xs h-6 px-1">
+                                    ✕
+                                </Button>
+                            </>
+                        )}
+                    </div>
                 </div>
             </div>
 

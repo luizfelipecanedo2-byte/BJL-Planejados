@@ -155,7 +155,7 @@ interface DashboardProps {
 }
 
 const Dashboard = ({ sales }: DashboardProps) => {
-  const [viewType, setViewType] = useState<"monthly" | "yearly">("monthly");
+  const [viewType, setViewType] = useState<"monthly" | "q4" | "h2" | "yearly">("q4");
   const [selectedYear, setSelectedYear] = useState<string>(new Date().getFullYear().toString());
   const [recentTasks, setRecentTasks] = useState<Task[]>([]);
   const [totalPendingTasks, setTotalPendingTasks] = useState(0);
@@ -253,7 +253,7 @@ const Dashboard = ({ sales }: DashboardProps) => {
     "Jul", "Ago", "Set", "Out", "Nov", "Dez",
   ];
 
-  const getFilteredSales = (year: string, monthIndex?: number) => {
+  const getFilteredSales = (year: string, monthIndex?: number, monthIndices?: number[]) => {
     return sales.filter((sale) => {
       const isClosed = sale.status === "fechado" || sale.status === "pos_venda";
       
@@ -265,23 +265,39 @@ const Dashboard = ({ sales }: DashboardProps) => {
       if (!targetDate) return false;
 
       const yearMatch = targetDate.getFullYear().toString() === year;
-      const monthMatch = monthIndex !== undefined ? targetDate.getMonth() === monthIndex : true;
+      const monthMatch = monthIndices
+        ? monthIndices.includes(targetDate.getMonth())
+        : monthIndex !== undefined
+        ? targetDate.getMonth() === monthIndex
+        : true;
 
       return yearMatch && monthMatch;
     });
   };
 
-  const getYearlyGraphData = (year: string) => {
-    const data = MONTH_NAMES.map((name) => ({
-      name,
-      Fechado: 0,
-      "Em Andamento": 0,
-      Congelado: 0,
-      "Não Fechou": 0,
-      "Pós Venda": 0,
-    }));
+  const getYearlyGraphData = (year: string, monthIndices?: number[]) => {
+    const indices = monthIndices || [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    const bucketByMonth = new Map<number, {
+      name: string;
+      Fechado: number;
+      "Em Andamento": number;
+      Congelado: number;
+      "Não Fechou": number;
+      "Pós Venda": number;
+    }>();
 
-    const yearSales = getFilteredSales(year);
+    indices.forEach((mIdx) => {
+      bucketByMonth.set(mIdx, {
+        name: MONTH_NAMES[mIdx],
+        Fechado: 0,
+        "Em Andamento": 0,
+        Congelado: 0,
+        "Não Fechou": 0,
+        "Pós Venda": 0,
+      });
+    });
+
+    const yearSales = getFilteredSales(year, undefined, indices);
 
     yearSales.forEach((sale) => {
       const isClosed = sale.status === "fechado" || sale.status === "pos_venda";
@@ -292,10 +308,10 @@ const Dashboard = ({ sales }: DashboardProps) => {
       if (!targetDate) return;
       if (targetDate.getFullYear().toString() === year) {
         const monthIndex = targetDate.getMonth();
-        const item = data[monthIndex];
+        const item = bucketByMonth.get(monthIndex);
         if (item) {
-          if (sale.status === "fechado") item.Fechado += sale.totalValue;
-          else if (sale.status === "pos_venda") item["Pós Venda"] += sale.totalValue;
+          // Unifica Fechado + Pós-Venda como vendas conquistadas no mês para não quebrar a curva ao entregar a obra
+          if (isClosed) item.Fechado += sale.totalValue;
           else if (sale.status === "nao_fechou") item["Não Fechou"] += sale.totalValue;
           else if (sale.status === "congelado") item.Congelado += sale.totalValue;
           else item["Em Andamento"] += sale.totalValue;
@@ -303,7 +319,7 @@ const Dashboard = ({ sales }: DashboardProps) => {
       }
     });
 
-    return data;
+    return indices.map((mIdx) => bucketByMonth.get(mIdx)!);
   };
 
   const getDailyData = (monthSales: Sale[], year: number, month: number) => {
@@ -331,8 +347,7 @@ const Dashboard = ({ sales }: DashboardProps) => {
         const day = targetDate.getDate();
         const item = data[day - 1];
         if (item) {
-          if (sale.status === "fechado") item.Fechado += sale.totalValue;
-          else if (sale.status === "pos_venda") item["Pós Venda"] += sale.totalValue;
+          if (isClosed) item.Fechado += sale.totalValue;
           else if (sale.status === "nao_fechou") item["Não Fechou"] += sale.totalValue;
           else if (sale.status === "congelado") item.Congelado += sale.totalValue;
           else item["Em Andamento"] += sale.totalValue;
@@ -344,23 +359,157 @@ const Dashboard = ({ sales }: DashboardProps) => {
   };
 
   const getChannelData = (salesToProcess: Sale[], closedOnly: boolean = false) => {
-    const targetSales = closedOnly ? salesToProcess.filter(s => s.status === 'fechado') : salesToProcess;
+    const targetSales = closedOnly
+      ? salesToProcess.filter(s => s.status === 'fechado' || s.status === 'pos_venda')
+      : salesToProcess;
     const total = targetSales.length;
     if (total === 0) return [];
 
-    const map = new Map<string, number>();
+    const map = new Map<string, { count: number; revenue: number }>();
     targetSales.forEach(sale => {
       const channel = sale.channel || 'Outros';
-      const count = map.get(channel) || 0;
-      map.set(channel, count + 1);
+      const curr = map.get(channel) || { count: 0, revenue: 0 };
+      curr.count += 1;
+      curr.revenue += Number(sale.totalValue || 0);
+      map.set(channel, curr);
     });
 
-    return Array.from(map.entries()).map(([name, value]) => ({
-      name: CHANNEL_LABELS[name as SaleChannel] || name,
-      value: value,
-      percentage: ((value / total) * 100).toFixed(1)
-    }));
+    return Array.from(map.entries())
+      .map(([name, info]) => ({
+        name: CHANNEL_LABELS[name as SaleChannel] || name,
+        value: info.count,
+        revenue: info.revenue,
+        percentage: ((info.count / total) * 100).toFixed(1)
+      }))
+      .sort((a, b) => b.revenue - a.revenue || b.value - a.value);
   };
+
+  // Diagnóstico Executivo de Final de Ano (4º Trimestre vs 3º Trimestre e Melhores/Piores Meses do Ano)
+  const yearEndDiagnostic = useMemo(() => {
+    const yr = parseInt(selectedYear);
+    const now = new Date();
+    const isCurrentYear = yr === now.getFullYear();
+    const lastElapsedMonth = isCurrentYear ? now.getMonth() : 11;
+
+    const monthlyClosed = Array(12).fill(0);
+    const monthlyBudgetsCount = Array(12).fill(0);
+    const monthlyClosedCount = Array(12).fill(0);
+
+    (sales || []).forEach((s) => {
+      const isClosed = s.status === "fechado" || s.status === "pos_venda";
+      const d = isClosed
+        ? parseDateOnly(s.closedDate) || parseDateOnly(s.contactDate) || parseDateOnly(s.createdAt)
+        : parseDateOnly(s.contactDate) || parseDateOnly(s.createdAt);
+      if (!d || d.getFullYear() !== yr) return;
+      const m = d.getMonth();
+      monthlyBudgetsCount[m] += 1;
+      if (isClosed) {
+        monthlyClosed[m] += Number(s.totalValue || 0);
+        monthlyClosedCount[m] += 1;
+      }
+    });
+
+    const q4Revenue = monthlyClosed[9] + monthlyClosed[10] + monthlyClosed[11];
+    const q3Revenue = monthlyClosed[6] + monthlyClosed[7] + monthlyClosed[8];
+    const h2Revenue = q3Revenue + q4Revenue;
+    const h1Revenue = monthlyClosed.slice(0, 6).reduce((a, b) => a + b, 0);
+    const yearTotalRevenue = h1Revenue + h2Revenue;
+
+    const q4Budgets = monthlyBudgetsCount[9] + monthlyBudgetsCount[10] + monthlyBudgetsCount[11];
+    const q4Closed = monthlyClosedCount[9] + monthlyClosedCount[10] + monthlyClosedCount[11];
+    const q4Conversion = q4Budgets > 0 ? Math.round((q4Closed / q4Budgets) * 100) : 0;
+
+    const q4VsQ3Pct = q3Revenue > 0
+      ? Math.round(((q4Revenue - q3Revenue) / q3Revenue) * 1000) / 10
+      : q4Revenue > 0 ? 100 : 0;
+
+    const janSepMonths = Math.max(1, Math.min(9, lastElapsedMonth + 1));
+    const janSepAvg = monthlyClosed.slice(0, 9).reduce((a, b) => a + b, 0) / janSepMonths;
+    const q4ElapsedMonths = isCurrentYear ? Math.max(1, Math.min(3, now.getMonth() - 8)) : 3;
+    const q4MonthlyAvg = q4Revenue / Math.max(1, q4ElapsedMonths);
+    const q4AvgVsRestPct = janSepAvg > 0
+      ? Math.round(((q4MonthlyAvg - janSepAvg) / janSepAvg) * 1000) / 10
+      : 0;
+
+    let bestMonthIdx = -1;
+    let bestMonthVal = -1;
+    let weakestMonthIdx = -1;
+    let weakestMonthVal = Number.POSITIVE_INFINITY;
+
+    for (let m = 0; m <= lastElapsedMonth; m++) {
+      const val = monthlyClosed[m];
+      const hadActivity = monthlyBudgetsCount[m] > 0 || val > 0;
+      if (val > bestMonthVal && val > 0) {
+        bestMonthVal = val;
+        bestMonthIdx = m;
+      }
+      if (hadActivity && val < weakestMonthVal) {
+        weakestMonthVal = val;
+        weakestMonthIdx = m;
+      }
+    }
+
+    // Pipeline quente que vira para o próximo mês / próximo ano
+    const carryOverDeals = (sales || []).filter(
+      (s) => !["fechado", "pos_venda", "nao_fechou", "congelado"].includes(s.status)
+    );
+    const carryOverValue = carryOverDeals.reduce((acc, s) => acc + Number(s.totalValue || 0), 0);
+    const hotCarryOverValue = carryOverDeals
+      .filter((s) => s.status === "negociacao" || s.status === "projeto" || s.temperature === "quente")
+      .reduce((acc, s) => acc + Number(s.totalValue || 0), 0);
+
+    const q4Goal = salesGoal * 3;
+    const q4GoalPct = q4Goal > 0 ? Math.round((q4Revenue / q4Goal) * 100) : 0;
+
+    let verdictLevel: "excellent" | "good" | "warning" = "good";
+    let verdictTitle = "Fim de Ano Estável & Saudável";
+    let verdictSummary = "";
+
+    if (q4Revenue >= q4Goal || (q4VsQ3Pct >= 15 && q4Revenue > 0)) {
+      verdictLevel = "excellent";
+      verdictTitle = "Reta Final Forte (Crescimento Comercial)";
+      verdictSummary = q3Revenue > 0
+        ? `O 4º trimestre acelerou +${q4VsQ3Pct}% frente ao 3º tri (${formatCurrency(q4Revenue)} vs ${formatCurrency(q3Revenue)}), com média mensal de ${formatCurrency(q4MonthlyAvg)}.`
+        : `O 4º trimestre somou ${formatCurrency(q4Revenue)} em contratos fechados (${q4Closed} projetos).`;
+    } else if (q4Revenue > 0 && q4VsQ3Pct >= -10) {
+      verdictLevel = "good";
+      verdictTitle = "Reta Final Equilibrada";
+      verdictSummary = `O 4º trimestre manteve ritmo próximo ao trimestre anterior (${q4VsQ3Pct >= 0 ? "+" : ""}${q4VsQ3Pct}% vs 3º tri), acumulando ${formatCurrency(q4Revenue)} fechados e ${formatCurrency(hotCarryOverValue)} engatilhados para fechar.`;
+    } else {
+      verdictLevel = "warning";
+      verdictTitle = "Atenção: Desaceleração na Reta Final";
+      verdictSummary = q3Revenue > 0
+        ? `O volume fechado em Out–Dez (${formatCurrency(q4Revenue)}) recuou ${q4VsQ3Pct}% em relação a Jul–Set (${formatCurrency(q3Revenue)}). Foque nas propostas em negociação (${formatCurrency(hotCarryOverValue)}) para virar o caixa.`
+        : `Ainda há poucos fechamentos registrados em Out–Dez (${formatCurrency(q4Revenue)}). Revise se os contratos entregues têm data de fechamento preenchida.`;
+    }
+
+    return {
+      q4Revenue,
+      q3Revenue,
+      h2Revenue,
+      h1Revenue,
+      yearTotalRevenue,
+      q4Closed,
+      q4Budgets,
+      q4Conversion,
+      q4VsQ3Pct,
+      q4MonthlyAvg,
+      janSepAvg,
+      q4AvgVsRestPct,
+      q4Goal,
+      q4GoalPct,
+      bestMonthName: bestMonthIdx >= 0 ? MONTH_NAMES[bestMonthIdx] : "-",
+      bestMonthVal: bestMonthIdx >= 0 ? bestMonthVal : 0,
+      weakestMonthName: weakestMonthIdx >= 0 ? MONTH_NAMES[weakestMonthIdx] : "-",
+      weakestMonthVal: weakestMonthIdx >= 0 && weakestMonthVal !== Number.POSITIVE_INFINITY ? weakestMonthVal : 0,
+      carryOverCount: carryOverDeals.length,
+      carryOverValue,
+      hotCarryOverValue,
+      verdictLevel,
+      verdictTitle,
+      verdictSummary,
+    };
+  }, [sales, selectedYear, salesGoal]);
 
   const COLORS = ['#FFD700', '#F59E0B', '#D4AF37', '#B8860B', '#FCD34D'];
 
@@ -370,7 +519,9 @@ const Dashboard = ({ sales }: DashboardProps) => {
     chartData: any[],
     isDaily: boolean = false,
     targetYear: string,
-    targetMonth?: number
+    targetMonth?: number,
+    periodMonthsCount: number = 1,
+    targetMonthIndices?: number[]
   ) => {
     const budgetSales = filteredSales;
 
@@ -378,14 +529,17 @@ const Dashboard = ({ sales }: DashboardProps) => {
       if (s.status !== 'fechado' && s.status !== 'pos_venda') return false;
       const d = parseDateOnly(s.closedDate) || parseDateOnly(s.contactDate) || parseDateOnly(s.createdAt);
       if (!d) return false;
-      return d.getFullYear().toString() === targetYear && (targetMonth === undefined || d.getMonth() === targetMonth);
+      const monthMatches = targetMonthIndices
+        ? targetMonthIndices.includes(d.getMonth())
+        : targetMonth === undefined || d.getMonth() === targetMonth;
+      return d.getFullYear().toString() === targetYear && monthMatches;
     });
 
     const totalRevenue = revenueSales.reduce((sum, s) => sum + (s.totalValue || 0), 0);
     const totalBudget = budgetSales.reduce((sum, s) => sum + (s.totalValue || 0), 0);
 
     const pipelineValue = budgetSales
-      .filter(s => !['fechado', 'nao_fechou', 'pos_venda'].includes(s.status))
+      .filter(s => !['fechado', 'nao_fechou', 'pos_venda', 'congelado'].includes(s.status))
       .reduce((sum, s) => sum + (s.totalValue || 0), 0);
 
     const lostSalesValue = budgetSales
@@ -393,19 +547,39 @@ const Dashboard = ({ sales }: DashboardProps) => {
       .reduce((sum, s) => sum + (s.totalValue || 0), 0);
 
     const numBudgets = budgetSales.length;
-    const numClosed = revenueSales.filter(s => s.status === 'fechado').length;
-    const numLost = budgetSales.filter(s => s.status === 'nao_fechou').length;
+    const numClosed = revenueSales.length; // Inclui Fechado + Pós-Venda para não derrubar conversão nem distorcer ticket médio
+    const numLost = budgetSales.filter(s => s.status === 'nao_fechou' || s.status === 'congelado').length;
 
     const conversionRate = numBudgets > 0 ? Math.round((numClosed / numBudgets) * 100) : 0;
     const avgTicketClosed = numClosed > 0 ? totalRevenue / numClosed : 0;
-    const avgTicketAll = numBudgets > 0 ? totalBudget / numBudgets : 0;
 
     const channelData = getChannelData(revenueSales, true);
     const allChannelData = getChannelData(budgetSales, false);
 
-    // Cálculo REAL de crescimento vs período anterior (Mês anterior ou Ano anterior)
+    // Cálculo REAL de crescimento vs período equivalente anterior (Mês anterior, Trimestre anterior, Semestre anterior ou Ano anterior)
     const previousPeriodRevenue = (() => {
       const yr = parseInt(targetYear);
+      if (targetMonthIndices && targetMonthIndices.length === 3) {
+        // 4º Trimestre (Out-Dez) compara com 3º Trimestre (Jul-Set)
+        return sales
+          .filter((s) => {
+            if (s.status !== "fechado" && s.status !== "pos_venda") return false;
+            const d = parseDateOnly(s.closedDate) || parseDateOnly(s.contactDate) || parseDateOnly(s.createdAt);
+            return !!d && d.getFullYear() === yr && [6, 7, 8].includes(d.getMonth());
+          })
+          .reduce((sum, s) => sum + (s.totalValue || 0), 0);
+      }
+      if (targetMonthIndices && targetMonthIndices.length === 6) {
+        // 2º Semestre (Jul-Dez) compara com 1º Semestre (Jan-Jun)
+        return sales
+          .filter((s) => {
+            if (s.status !== "fechado" && s.status !== "pos_venda") return false;
+            const d = parseDateOnly(s.closedDate) || parseDateOnly(s.contactDate) || parseDateOnly(s.createdAt);
+            return !!d && d.getFullYear() === yr && [0, 1, 2, 3, 4, 5].includes(d.getMonth());
+          })
+          .reduce((sum, s) => sum + (s.totalValue || 0), 0);
+      }
+
       let prevYr = yr;
       let prevMo: number | undefined = undefined;
       if (targetMonth !== undefined) {
@@ -436,12 +610,11 @@ const Dashboard = ({ sales }: DashboardProps) => {
         : 0;
 
     // Sparklines REAIS extraídos dos pontos do gráfico do período
-    const closedSparkValues = chartData.map((d) => Number(d.Fechado || 0) + Number(d["Pós Venda"] || 0));
+    const closedSparkValues = chartData.map((d) => Number(d.Fechado || 0));
     const budgetSparkValues = chartData.map(
       (d) =>
         Number(d.Fechado || 0) +
         Number(d["Em Andamento"] || 0) +
-        Number(d["Pós Venda"] || 0) +
         Number(d.Congelado || 0) +
         Number(d["Não Fechou"] || 0)
     );
@@ -539,16 +712,37 @@ const Dashboard = ({ sales }: DashboardProps) => {
       .sort((a, b) => b.totalRevenue - a.totalRevenue);
 
     const maxEnvRevenue = Math.max(...environmentWoodData.map((e) => e.totalRevenue), 1);
+    const effectivePeriodGoal = salesGoal * periodMonthsCount;
+    const goalPeriodLabel =
+      periodMonthsCount === 12
+        ? "Corte da Meta Anual (12m)"
+        : periodMonthsCount === 6
+        ? "Corte da Meta Semestral (6m)"
+        : periodMonthsCount === 3
+        ? "Corte da Meta 4º Tri (3m)"
+        : "Corte da Meta Mensal";
+
     const chartTargetReference = isDaily
       ? Math.round(salesGoal / Math.max(chartData.length, 28))
       : salesGoal;
 
     const today = new Date();
-    const daysInCurrentMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
-    const currentDay = Math.max(today.getDate(), 1);
-    const projectedRevenue = (totalRevenue / currentDay) * daysInCurrentMonth;
-    const projectedPercent = salesGoal > 0 ? Math.round((projectedRevenue / salesGoal) * 100) : 0;
-    const progressPercent = salesGoal > 0 ? (totalRevenue / salesGoal) * 100 : 0;
+    const yrNum = parseInt(targetYear);
+    const firstMonthOfPeriod = targetMonth !== undefined ? targetMonth : (targetMonthIndices ? targetMonthIndices[0] : 0);
+    const lastMonthOfPeriod = targetMonth !== undefined ? targetMonth : (targetMonthIndices ? targetMonthIndices[targetMonthIndices.length - 1] : 11);
+    const periodStart = new Date(yrNum, firstMonthOfPeriod, 1, 0, 0, 0);
+    const periodEnd = new Date(yrNum, lastMonthOfPeriod + 1, 0, 23, 59, 59);
+    const isPeriodInProgress = today >= periodStart && today <= periodEnd;
+    const totalDaysInPeriod = Math.max(1, Math.round((periodEnd.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24)));
+    const elapsedDaysInPeriod = isPeriodInProgress
+      ? Math.max(1, Math.ceil((today.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24)))
+      : totalDaysInPeriod;
+
+    const projectedRevenue = isPeriodInProgress
+      ? (totalRevenue / elapsedDaysInPeriod) * totalDaysInPeriod
+      : totalRevenue;
+    const projectedPercent = effectivePeriodGoal > 0 ? Math.round((projectedRevenue / effectivePeriodGoal) * 100) : 0;
+    const progressPercent = effectivePeriodGoal > 0 ? (totalRevenue / effectivePeriodGoal) * 100 : 0;
     const progressBarWidth = Math.min(Math.max(progressPercent, 0), 100);
 
     return (
@@ -589,7 +783,7 @@ const Dashboard = ({ sales }: DashboardProps) => {
               <div className="flex justify-between items-center text-xs">
                 <div className="flex items-center gap-2">
                   <SpinningSawBlade size="sm" className="w-4 h-4" />
-                  <span className="font-bold text-amber-100 uppercase tracking-wider text-[10px]">Corte da Meta Mensal</span>
+                  <span className="font-bold text-amber-100 uppercase tracking-wider text-[10px]">{goalPeriodLabel}</span>
                 </div>
                 {isEditingGoal ? (
                   <div className="flex items-center gap-1">
@@ -597,6 +791,7 @@ const Dashboard = ({ sales }: DashboardProps) => {
                       type="number"
                       value={goalInput}
                       onChange={(e) => setGoalInput(e.target.value)}
+                      placeholder="Meta/mês"
                       className="w-24 text-xs bg-black/80 border border-primary/40 text-white rounded-lg px-2 py-1 font-bold focus:outline-none focus:ring-1 focus:ring-primary"
                       autoFocus
                     />
@@ -610,7 +805,7 @@ const Dashboard = ({ sales }: DashboardProps) => {
                 ) : (
                   <div className="flex items-center gap-2">
                     <span className="font-black text-sm text-primary font-mono">{progressPercent.toFixed(1)}%</span>
-                    <button onClick={() => setIsEditingGoal(true)} className="text-[10px] text-muted-foreground hover:text-primary transition-colors p-1" title="Ajustar Meta">
+                    <button onClick={() => setIsEditingGoal(true)} className="text-[10px] text-muted-foreground hover:text-primary transition-colors p-1" title="Ajustar Meta Mensal Base">
                       <Pencil size={12} />
                     </button>
                   </div>
@@ -627,16 +822,155 @@ const Dashboard = ({ sales }: DashboardProps) => {
 
               <div className="flex justify-between items-center text-[10px] font-mono tabular-nums">
                 <span className="text-emerald-400 font-bold">{formatCurrency(totalRevenue)}</span>
-                <span className="text-amber-200/70">Meta: {formatCurrency(salesGoal)}</span>
+                <span className="text-amber-200/70">Meta: {formatCurrency(effectivePeriodGoal)}</span>
               </div>
 
               <div className="pt-2 border-t border-amber-500/15 flex items-center justify-between text-[9px] font-mono text-muted-foreground">
-                <span className="flex items-center gap-1 text-primary/90">
-                  <Sparkles className="h-3 w-3 text-amber-400" />
-                  Ritmo de Corte: {projectedPercent}% estimado
-                </span>
-                <span>Projeção: <strong className="text-white">{formatCurrency(projectedRevenue)}</strong></span>
+                {isPeriodInProgress ? (
+                  <>
+                    <span className="flex items-center gap-1 text-primary/90">
+                      <Sparkles className="h-3 w-3 text-amber-400" />
+                      Ritmo Atual: {projectedPercent}% estimado
+                    </span>
+                    <span>Projeção: <strong className="text-white">{formatCurrency(projectedRevenue)}</strong></span>
+                  </>
+                ) : (
+                  <>
+                    <span className="flex items-center gap-1 text-amber-300/90">
+                      <CheckCircle2 className="h-3 w-3 text-emerald-400" />
+                      Período Consolidado
+                    </span>
+                    <span>Base mensal: <strong className="text-white">{formatCurrency(salesGoal)}/mês</strong></span>
+                  </>
+                )}
               </div>
+            </div>
+          </div>
+        </div>
+
+        {/* PAINEL EXECUTIVO: BALANÇO DE RETA FINAL (4º TRIMESTRE OUT-DEZ & FECHAMENTO DO ANO) */}
+        <div className={cn(
+          "executive-card p-6 sm:p-7 rounded-[2.5rem] border-metallic relative overflow-hidden space-y-5",
+          yearEndDiagnostic.verdictLevel === "excellent"
+            ? "border-emerald-500/40"
+            : yearEndDiagnostic.verdictLevel === "warning"
+            ? "border-rose-500/40"
+            : "border-amber-500/35"
+        )}>
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/10 pb-4">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={cn(
+                  "px-3 py-1 rounded-full text-[10px] font-mono font-black uppercase tracking-wider border",
+                  yearEndDiagnostic.verdictLevel === "excellent"
+                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                    : yearEndDiagnostic.verdictLevel === "warning"
+                    ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                    : "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                )}>
+                  {yearEndDiagnostic.verdictLevel === "excellent" ? "🚀 " : yearEndDiagnostic.verdictLevel === "warning" ? "⚠️ " : "⚖️ "}
+                  {yearEndDiagnostic.verdictTitle}
+                </span>
+                <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest">
+                  Balanço de Final de Ano • {selectedYear}
+                </span>
+              </div>
+              <h3 className="text-lg sm:text-xl font-black text-white tracking-tight">
+                Termômetro de Reta Final: Como foi o Fim de Ano ({selectedYear})?
+              </h3>
+              <p className="text-xs text-muted-foreground max-w-3xl leading-relaxed">
+                {yearEndDiagnostic.verdictSummary}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewType("q4")}
+                className={cn(
+                  "px-3.5 py-2 rounded-xl text-[10px] font-mono font-black uppercase tracking-wider transition-all border",
+                  viewType === "q4"
+                    ? "bg-amber-500 text-black border-amber-400 shadow-lg"
+                    : "bg-white/5 text-amber-200 border-amber-500/30 hover:bg-amber-500/15"
+                )}
+              >
+                🔥 Focar Out–Dez (4º Tri)
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewType("yearly")}
+                className={cn(
+                  "px-3.5 py-2 rounded-xl text-[10px] font-mono font-black uppercase tracking-wider transition-all border",
+                  viewType === "yearly"
+                    ? "bg-primary text-primary-foreground border-primary shadow-lg"
+                    : "bg-white/5 text-muted-foreground border-white/10 hover:text-white"
+                )}
+              >
+                📊 Ver Ano Completo
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono font-bold uppercase text-amber-300">4º Trimestre (Out–Dez)</span>
+                <span className={cn(
+                  "text-[10px] font-mono font-black px-2 py-0.5 rounded-full",
+                  yearEndDiagnostic.q4VsQ3Pct >= 0 ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"
+                )}>
+                  {yearEndDiagnostic.q4VsQ3Pct >= 0 ? "+" : ""}{yearEndDiagnostic.q4VsQ3Pct}% vs 3º Tri
+                </span>
+              </div>
+              <div className="text-xl sm:text-2xl font-black font-mono text-white">
+                {formatCurrency(yearEndDiagnostic.q4Revenue)}
+              </div>
+              <p className="text-[10px] font-mono text-muted-foreground">
+                {yearEndDiagnostic.q4Closed} fechados de {yearEndDiagnostic.q4Budgets} ({yearEndDiagnostic.q4Conversion}% conv. • {yearEndDiagnostic.q4GoalPct}% da meta 3m)
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-1">
+              <span className="text-[10px] font-mono font-bold uppercase text-cyan-300 block">
+                2º Semestre vs 1º Semestre
+              </span>
+              <div className="text-xl sm:text-2xl font-black font-mono text-white">
+                {formatCurrency(yearEndDiagnostic.h2Revenue)}
+              </div>
+              <p className="text-[10px] font-mono text-muted-foreground">
+                1º Sem: <strong className="text-white">{formatCurrency(yearEndDiagnostic.h1Revenue)}</strong> • Ano: <strong className="text-emerald-400">{formatCurrency(yearEndDiagnostic.yearTotalRevenue)}</strong>
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-black/30 border border-emerald-500/25 space-y-1">
+              <span className="text-[10px] font-mono font-bold uppercase text-emerald-400 block">
+                🏆 Melhor vs ⚠️ Mais Fraco ({selectedYear})
+              </span>
+              <div className="flex items-baseline justify-between gap-2 pt-0.5">
+                <div>
+                  <span className="text-xs font-black text-emerald-300 uppercase">{yearEndDiagnostic.bestMonthName}</span>
+                  <span className="text-sm font-mono font-black text-white block">{formatCurrency(yearEndDiagnostic.bestMonthVal)}</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-xs font-black text-rose-300 uppercase">{yearEndDiagnostic.weakestMonthName}</span>
+                  <span className="text-sm font-mono font-black text-rose-300/90 block">{formatCurrency(yearEndDiagnostic.weakestMonthVal)}</span>
+                </div>
+              </div>
+              <p className="text-[10px] font-mono text-muted-foreground">
+                Média Out–Dez: {formatCurrency(yearEndDiagnostic.q4MonthlyAvg)}/mês
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-primary/10 border border-primary/30 space-y-1">
+              <span className="text-[10px] font-mono font-bold uppercase text-primary block">
+                🎯 Engatilhado p/ Virada de Ano
+              </span>
+              <div className="text-xl sm:text-2xl font-black font-mono text-amber-300">
+                {formatCurrency(yearEndDiagnostic.hotCarryOverValue)}
+              </div>
+              <p className="text-[10px] font-mono text-muted-foreground">
+                Quentes/Negociação (de {formatCurrency(yearEndDiagnostic.carryOverValue)} em {yearEndDiagnostic.carryOverCount} propostas abertas)
+              </p>
             </div>
           </div>
         </div>
@@ -1055,11 +1389,10 @@ const Dashboard = ({ sales }: DashboardProps) => {
                     fontWeight: 800,
                   }}
                 />
-                <Area type="monotone" dataKey="Fechado" stroke="hsl(var(--kanban-fechado))" strokeWidth={3} fillOpacity={1} fill="url(#colorFechado)" filter="url(#neon-glow)" />
+                <Area type="monotone" dataKey="Fechado" name="Vendas Fechadas" stroke="hsl(var(--kanban-fechado))" strokeWidth={3} fillOpacity={1} fill="url(#colorFechado)" filter="url(#neon-glow)" />
                 {(salesSeriesFilter === "focus" || salesSeriesFilter === "all") && (
-                  <Area type="monotone" dataKey="Em Andamento" stroke="hsl(var(--primary))" strokeWidth={2.5} fillOpacity={1} fill="url(#colorAndamento)" filter="url(#neon-glow)" />
+                  <Area type="monotone" dataKey="Em Andamento" name="Em Negociação / Pipeline" stroke="hsl(var(--primary))" strokeWidth={2.5} fillOpacity={1} fill="url(#colorAndamento)" filter="url(#neon-glow)" />
                 )}
-                <Area type="monotone" dataKey="Pós Venda" stroke="hsl(var(--kanban-pos_venda))" strokeWidth={2} fillOpacity={1} fill="url(#colorPosVenda)" />
                 {salesSeriesFilter === "all" && (
                   <>
                     <Area type="monotone" dataKey="Congelado" stroke="hsl(var(--kanban-congelado))" strokeWidth={1.5} fillOpacity={1} fill="url(#colorCongelado)" />
@@ -1092,10 +1425,9 @@ const Dashboard = ({ sales }: DashboardProps) => {
                   strokeDasharray="6 4"
                   strokeWidth={1.5}
                 />
-                <Bar dataKey="Fechado" stackId="a" fill="#10b981" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Pós Venda" stackId="a" fill="#06b6d4" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Fechado" name="Vendas Fechadas" fill="#10b981" radius={[6, 6, 0, 0]} />
                 {(salesSeriesFilter === "focus" || salesSeriesFilter === "all") && (
-                  <Bar dataKey="Em Andamento" stackId="b" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="Em Andamento" name="Em Negociação / Pipeline" fill="#f59e0b" radius={[6, 6, 0, 0]} />
                 )}
                 {salesSeriesFilter === "all" && (
                   <>
@@ -1303,7 +1635,9 @@ const Dashboard = ({ sales }: DashboardProps) => {
                         </div>
                         <div className="flex justify-between items-center text-xs text-muted-foreground">
                           <span>{channel.value} Leads gerados</span>
-                          <span className="font-semibold text-emerald-500">{closedValue} Fechados</span>
+                          <span className="font-semibold text-emerald-400">
+                            {closedValue} Fechados {closedData?.revenue ? `(${formatCurrency(closedData.revenue)})` : ""}
+                          </span>
                         </div>
                         <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden mt-1">
                           <div className="bg-primary h-full rounded-full" style={{ width: `${conversion}%` }} />
@@ -1428,9 +1762,11 @@ const Dashboard = ({ sales }: DashboardProps) => {
               <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground opacity-60">Visão Geral de Resultados & ROI</p>
            </div>
           <Tabs value={viewType} onValueChange={(v) => setViewType(v as any)}>
-            <TabsList className="bg-white/5 border border-white/5 h-12 p-1 rounded-xl luxury-shadow backdrop-blur-md">
-              <TabsTrigger value="monthly" className="text-[10px] font-black uppercase tracking-widest px-6 h-full rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all">Mensal</TabsTrigger>
-              <TabsTrigger value="yearly" className="text-[10px] font-black uppercase tracking-widest px-6 h-full rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all">Anual</TabsTrigger>
+            <TabsList className="bg-white/5 border border-white/5 h-12 p-1 rounded-xl luxury-shadow backdrop-blur-md flex-wrap">
+              <TabsTrigger value="q4" className="text-[10px] font-black uppercase tracking-widest px-4 sm:px-5 h-full rounded-lg data-[state=active]:bg-amber-500 data-[state=active]:text-black transition-all">🔥 Reta Final (4º Tri)</TabsTrigger>
+              <TabsTrigger value="h2" className="text-[10px] font-black uppercase tracking-widest px-4 sm:px-5 h-full rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all">2º Semestre</TabsTrigger>
+              <TabsTrigger value="yearly" className="text-[10px] font-black uppercase tracking-widest px-4 sm:px-5 h-full rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all">Anual</TabsTrigger>
+              <TabsTrigger value="monthly" className="text-[10px] font-black uppercase tracking-widest px-4 sm:px-5 h-full rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all">Mensal</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
@@ -1461,14 +1797,48 @@ const Dashboard = ({ sales }: DashboardProps) => {
             const dailyData = getDailyData(monthSales, parseInt(selectedYear), index);
             return (
               <TabsContent key={month} value={String(index)}>
-                {renderDashboardContent(monthSales, `${month} ${selectedYear}`, dailyData, true, selectedYear, index)}
+                {renderDashboardContent(monthSales, `${month} ${selectedYear}`, dailyData, true, selectedYear, index, 1)}
               </TabsContent>
             );
           })}
         </Tabs>
+      ) : viewType === "q4" ? (
+        <div className="mt-2">
+          {renderDashboardContent(
+            getFilteredSales(selectedYear, undefined, [9, 10, 11]),
+            `4º Trimestre (Out–Dez) ${selectedYear}`,
+            getYearlyGraphData(selectedYear, [9, 10, 11]),
+            false,
+            selectedYear,
+            undefined,
+            3,
+            [9, 10, 11]
+          )}
+        </div>
+      ) : viewType === "h2" ? (
+        <div className="mt-2">
+          {renderDashboardContent(
+            getFilteredSales(selectedYear, undefined, [6, 7, 8, 9, 10, 11]),
+            `2º Semestre (Jul–Dez) ${selectedYear}`,
+            getYearlyGraphData(selectedYear, [6, 7, 8, 9, 10, 11]),
+            false,
+            selectedYear,
+            undefined,
+            6,
+            [6, 7, 8, 9, 10, 11]
+          )}
+        </div>
       ) : (
         <div className="mt-2">
-          {renderDashboardContent(getFilteredSales(selectedYear), selectedYear, getYearlyGraphData(selectedYear), false, selectedYear)}
+          {renderDashboardContent(
+            getFilteredSales(selectedYear),
+            `Ano ${selectedYear}`,
+            getYearlyGraphData(selectedYear),
+            false,
+            selectedYear,
+            undefined,
+            12
+          )}
         </div>
       )}
     </div>

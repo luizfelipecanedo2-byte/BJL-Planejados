@@ -35,6 +35,7 @@ interface ProjectMargin {
     expenses: number;
     profit: number;
     margin: number;
+    openDate?: Date;
 }
 
 const norm = (s?: string) => (s || "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -83,6 +84,9 @@ const textMatchesOSTicket = (text: string | undefined | null, ticketNumber: stri
 export default function ProfitabilityTab() {
     const [margins, setMargins] = useState<ProjectMargin[]>([]);
     const [loading, setLoading] = useState(true);
+    const [periodFilter, setPeriodFilter] = useState<'all' | 'q4' | 'h2' | 'year'>('all');
+    const [sortBy, setSortBy] = useState<'recent' | 'profit' | 'worst_margin'>('recent');
+    const currentYear = new Date().getFullYear();
 
     const formatCurrency = (value: number) => {
         return new Intl.NumberFormat("pt-BR", {
@@ -261,6 +265,9 @@ export default function ProfitabilityTab() {
                 const displayName = `${ticketNumber} - ${client}${action ? ` (${action})` : ""}`;
                 const shortName = `${ticketNumber} - ${client}`;
 
+                const rawDate = os.open_date || os.created_at;
+                const parsedOpenDate = rawDate ? new Date(rawDate) : undefined;
+
                 return {
                     id: os.id,
                     ticketNumber,
@@ -272,6 +279,7 @@ export default function ProfitabilityTab() {
                     expenses: totalOSExpenses,
                     profit,
                     margin,
+                    openDate: parsedOpenDate && !isNaN(parsedOpenDate.getTime()) ? parsedOpenDate : undefined,
                 };
             });
 
@@ -286,17 +294,79 @@ export default function ProfitabilityTab() {
         }
     };
 
-    const totalRevenue = useMemo(() => margins.reduce((acc, curr) => acc + curr.revenue, 0), [margins]);
-    const totalExpenses = useMemo(() => margins.reduce((acc, curr) => acc + curr.expenses, 0), [margins]);
+    const filteredMargins = useMemo(() => {
+        const list = margins.filter((m) => {
+            if (periodFilter === 'all') return true;
+            if (!m.openDate) return false;
+            if (m.openDate.getFullYear() !== currentYear) return false;
+            const mo = m.openDate.getMonth();
+            if (periodFilter === 'q4') return mo >= 9 && mo <= 11;
+            if (periodFilter === 'h2') return mo >= 6 && mo <= 11;
+            return true;
+        });
+
+        if (sortBy === 'profit') return [...list].sort((a, b) => b.profit - a.profit);
+        if (sortBy === 'worst_margin') return [...list].sort((a, b) => a.margin - b.margin);
+        return list;
+    }, [margins, periodFilter, sortBy, currentYear]);
+
+    const totalRevenue = useMemo(() => filteredMargins.reduce((acc, curr) => acc + curr.revenue, 0), [filteredMargins]);
+    const totalExpenses = useMemo(() => filteredMargins.reduce((acc, curr) => acc + curr.expenses, 0), [filteredMargins]);
     const totalProfit = totalRevenue - totalExpenses;
     const avgMargin = totalRevenue > 0 ? (totalProfit / totalRevenue) * 100 : 0;
 
-    const pieData = useMemo(() => margins.filter(m => m.profit > 0).slice(0, 5), [margins]);
+    const pieData = useMemo(() => filteredMargins.filter(m => m.profit > 0).slice(0, 5), [filteredMargins]);
 
     const COLORS = ['#FFD700', '#F59E0B', '#D4AF37', '#B8860B', '#FCD34D'];
 
     return (
         <div className="space-y-8 animate-in fade-in duration-700">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-white/[0.03] border border-white/10">
+                <div className="flex flex-wrap items-center gap-2">
+                    {([
+                        { id: 'all', label: 'Todas OS' },
+                        { id: 'q4', label: `🔥 4º Tri (Out–Dez/${currentYear})` },
+                        { id: 'h2', label: `2º Semestre/${currentYear}` },
+                        { id: 'year', label: `Ano ${currentYear}` },
+                    ] as const).map((opt) => (
+                        <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setPeriodFilter(opt.id)}
+                            className={cn(
+                                "px-3 py-1.5 rounded-xl text-[10px] font-mono font-black uppercase transition-all",
+                                periodFilter === opt.id ? "bg-primary text-primary-foreground shadow" : "bg-white/5 text-muted-foreground hover:text-white"
+                            )}
+                        >
+                            {opt.label}
+                        </button>
+                    ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => setSortBy('recent')}
+                        className={cn("px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase", sortBy === 'recent' ? "bg-white/15 text-white" : "text-muted-foreground")}
+                    >
+                        Recentes
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setSortBy('profit')}
+                        className={cn("px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase", sortBy === 'profit' ? "bg-emerald-500 text-black" : "text-emerald-400 bg-emerald-500/10")}
+                    >
+                        Maior Lucro
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setSortBy('worst_margin')}
+                        className={cn("px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase", sortBy === 'worst_margin' ? "bg-rose-500 text-white" : "text-rose-400 bg-rose-500/10")}
+                    >
+                        Menor Margem
+                    </button>
+                </div>
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 {[
                     { title: "Receita Total Bruta (OS)", value: totalRevenue, icon: TrendingUp, color: "text-primary", bgColor: "bg-primary/10" },
@@ -338,7 +408,7 @@ export default function ProfitabilityTab() {
                     <CardContent className="p-8">
                         <div className="h-[400px] w-full">
                             <ResponsiveContainer width="100%" height="100%">
-                                <BarChart data={margins.slice(0, 10)}>
+                                <BarChart data={filteredMargins.slice(0, 10)}>
                                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
                                     <XAxis dataKey="shortName" tick={{ fontSize: 10, fill: '#888' }} stroke="transparent" />
                                     <YAxis tick={{ fontSize: 10, fill: '#888' }} stroke="transparent" tickFormatter={(v) => `R$${v/1000}k`} />
@@ -413,7 +483,7 @@ export default function ProfitabilityTab() {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-white/5">
-                            {margins.map((p) => (
+                            {filteredMargins.map((p) => (
                                 <tr key={p.id} className="hover:bg-white/[0.02] transition-colors group">
                                     <td className="p-6">
                                         <div className="flex flex-col gap-0.5">

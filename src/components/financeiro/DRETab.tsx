@@ -34,7 +34,8 @@ import {
     Legend, 
     PieChart as RechartsPieChart, 
     Pie, 
-    Cell 
+    Cell,
+    ReferenceLine
 } from "recharts";
 import { analyzeFinancialMetrics, GeminiFinanceAnalysis } from "@/services/geminiService";
 import { toast } from "sonner";
@@ -185,17 +186,54 @@ const DRETab = ({
     }, [safeDetailedExpenses, safeDreData.monthlyDepreciation]);
 
     // Dados para os gráficos gerenciais da DRE
+    const monthlyBreakEven = useMemo(
+        () => Math.round((safeDreData.breakEvenPoint || 0) / 12),
+        [safeDreData.breakEvenPoint]
+    );
+
     const chartData = useMemo(() => {
         const monthLabels = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-        return monthLabels.map((name, i) => ({
-            month: name,
-            receitaLiquida: Math.round(monthlySummary.netRevenue[i] || 0),
-            gastosTotais: Math.round(monthlySummary.totalCostsAndExpenses[i] || 0),
-            lucroLiquido: Math.round(monthlySummary.netResult[i] || 0),
-            lucroBruto: Math.round(monthlySummary.grossProfit[i] || 0),
-            ebitda: Math.round(monthlySummary.ebitda[i] || 0)
-        }));
+        return monthLabels.map((name, i) => {
+            const recLiq = Math.round(monthlySummary.netRevenue[i] || 0);
+            const lucroLiq = Math.round(monthlySummary.netResult[i] || 0);
+            const margemPct = recLiq > 0
+                ? Number(Math.max(-100, Math.min(100, (lucroLiq / recLiq) * 100)).toFixed(1))
+                : 0;
+            return {
+                month: name,
+                receitaLiquida: recLiq,
+                gastosTotais: Math.round(monthlySummary.totalCostsAndExpenses[i] || 0),
+                lucroLiquido: lucroLiq,
+                lucroBruto: Math.round(monthlySummary.grossProfit[i] || 0),
+                ebitda: Math.round(monthlySummary.ebitda[i] || 0),
+                margemLiquidaPct: margemPct,
+            };
+        });
     }, [monthlySummary]);
+
+    // Fechamento específico do Final de Ano (4º Trimestre Out-Dez) dentro da DRE
+    const dreQ4Summary = useMemo(() => {
+        const q4Rev = monthlySummary.netRevenue.slice(9, 12).reduce((a, b) => a + b, 0);
+        const q4Costs = monthlySummary.totalCostsAndExpenses.slice(9, 12).reduce((a, b) => a + b, 0);
+        const q4Net = monthlySummary.netResult.slice(9, 12).reduce((a, b) => a + b, 0);
+        const q4Margin = q4Rev > 0 ? (q4Net / q4Rev) * 100 : 0;
+        const q3Net = monthlySummary.netResult.slice(6, 9).reduce((a, b) => a + b, 0);
+
+        const activeMonths = monthlySummary.netRevenue.filter((v, idx) => v > 0 || monthlySummary.totalCostsAndExpenses[idx] > 0).length;
+        const monthsAboveBE = monthlySummary.netRevenue.filter(
+            (v, idx) => (v > 0 || monthlySummary.totalCostsAndExpenses[idx] > 0) && (monthlyBreakEven > 0 ? v >= monthlyBreakEven : monthlySummary.netResult[idx] >= 0)
+        ).length;
+
+        return {
+            q4Rev,
+            q4Costs,
+            q4Net,
+            q4Margin,
+            q3Net,
+            activeMonths,
+            monthsAboveBE,
+        };
+    }, [monthlySummary, monthlyBreakEven]);
 
     const costDistributionData = useMemo(() => {
         const items = [
@@ -792,6 +830,58 @@ const DRETab = ({
                 </div>
             )}
 
+            {/* Faixa de Fechamento de Final de Ano (4º Trimestre Out-Dez) na DRE */}
+            <div className={cn(
+                "p-4 sm:p-5 rounded-2xl border backdrop-blur-md flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-lg",
+                dreQ4Summary.q4Net >= 0
+                    ? "bg-emerald-500/[0.06] border-emerald-500/30"
+                    : "bg-rose-500/[0.06] border-rose-500/30"
+            )}>
+                <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className={cn(
+                            "px-2.5 py-0.5 rounded-full text-[10px] font-mono font-black uppercase tracking-wider border",
+                            dreQ4Summary.q4Net >= 0
+                                ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/35"
+                                : "bg-rose-500/20 text-rose-400 border-rose-500/35"
+                        )}>
+                            {dreQ4Summary.q4Net >= 0 ? "✓ 4º Trimestre Lucrativo" : "⚠️ 4º Trimestre Negativo"}
+                        </span>
+                        <span className="text-[10px] font-mono text-muted-foreground uppercase">
+                            Outubro • Novembro • Dezembro / {selectedDREYear}
+                        </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                        Receita Líquida 4º Tri: <strong className="text-foreground font-mono">{formatCurrency(dreQ4Summary.q4Rev)}</strong> • Custos/Despesas 4º Tri: <strong className="text-rose-400 font-mono">{formatCurrency(dreQ4Summary.q4Costs)}</strong> • Resultado 4º Tri:{" "}
+                        <strong className={cn("font-mono", dreQ4Summary.q4Net >= 0 ? "text-emerald-400" : "text-rose-400")}>
+                            {formatCurrency(dreQ4Summary.q4Net)} ({dreQ4Summary.q4Margin.toFixed(1)}%)
+                        </strong>{" "}
+                        <span className="text-[11px] opacity-80">(3º Tri: {formatCurrency(dreQ4Summary.q3Net)})</span>
+                    </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                    <div className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] font-mono">
+                        <span className="text-amber-300 font-bold">
+                            {dreQ4Summary.monthsAboveBE}/{Math.max(1, dreQ4Summary.activeMonths)} meses
+                        </span>{" "}
+                        <span className="text-muted-foreground">acima do equilíbrio</span>
+                    </div>
+                    {viewMode !== 'charts' && (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setViewMode('charts')}
+                            className="h-9 rounded-xl border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary font-black uppercase text-[10px] tracking-wider gap-1.5"
+                        >
+                            <BarChart3 className="h-3.5 w-3.5" />
+                            Ver Gráfico c/ Equilíbrio
+                        </Button>
+                    )}
+                </div>
+            </div>
+
             {/* KPI Cards de Performance Financeira da DRE */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <Card className="bg-card/60 backdrop-blur-md border border-border/40 shadow-lg relative overflow-hidden">
@@ -1056,13 +1146,20 @@ const DRETab = ({
                     <CardContent className="p-0">
                         {viewMode === 'charts' ? (
                             <div className="p-6 space-y-6">
-                                {/* Gráfico 1: Evolução Mensal da DRE */}
+                                {/* Gráfico 1: Evolução Mensal da DRE com Linha de Ponto de Equilíbrio */}
                                 <div className="space-y-2">
                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                        <h4 className="text-xs font-black uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                                            <TrendingUp className="h-4 w-4 text-primary" /> Evolução Mensal: Receita Líquida, Gastos e Lucro
-                                        </h4>
-                                        <div className="flex items-center gap-3 text-[11px]">
+                                        <div>
+                                            <h4 className="text-xs font-black uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                                                <TrendingUp className="h-4 w-4 text-primary" /> Evolução Mensal: Receita Líquida, Gastos, Lucro & Ponto de Equilíbrio
+                                            </h4>
+                                            {monthlyBreakEven > 0 && (
+                                                <p className="text-[10px] text-amber-400/90 font-mono mt-0.5">
+                                                    Linha tracejada âmbar = Faturamento mínimo mensal para empatar custos fixos ({formatCurrency(monthlyBreakEven)}/mês)
+                                                </p>
+                                            )}
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-3 text-[11px]">
                                             <span className="flex items-center gap-1 text-emerald-500 font-bold">
                                                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Receita Líquida
                                             </span>
@@ -1072,18 +1169,77 @@ const DRETab = ({
                                             <span className="flex items-center gap-1 text-blue-500 font-bold">
                                                 <span className="w-2.5 h-2.5 rounded-full bg-blue-500" /> Lucro Líquido
                                             </span>
+                                            {monthlyBreakEven > 0 && (
+                                                <span className="flex items-center gap-1 text-amber-400 font-bold">
+                                                    <span className="w-3 h-0.5 bg-amber-400 inline-block" /> Equilíbrio
+                                                </span>
+                                            )}
                                         </div>
                                     </div>
-                                    <div className="h-[280px] w-full pt-2">
+                                    <div className="h-[300px] w-full pt-2">
                                         <ResponsiveContainer width="100%" height="100%">
-                                            <ComposedChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                                            <ComposedChart data={chartData} margin={{ top: 14, right: 14, left: 0, bottom: 0 }}>
                                                 <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
                                                 <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                                                 <YAxis tickFormatter={(val) => `R$ ${(val / 1000).toFixed(0)}k`} tick={{ fontSize: 10 }} />
-                                                <RechartsTooltip formatter={(val: any) => formatCurrency(Number(val))} />
-                                                <Bar dataKey="receitaLiquida" name="Receita Líquida" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={30} />
-                                                <Bar dataKey="gastosTotais" name="Gastos Totais" fill="#f43f5e" radius={[4, 4, 0, 0]} maxBarSize={30} />
+                                                <RechartsTooltip
+                                                    contentStyle={{ backgroundColor: 'rgba(15, 15, 20, 0.95)', border: '1px solid rgba(245, 158, 11, 0.35)', borderRadius: '12px', fontSize: 12 }}
+                                                    formatter={(val: any, name: string) => [formatCurrency(Number(val)), name]}
+                                                />
+                                                <ReferenceLine y={0} stroke="rgba(255,255,255,0.22)" />
+                                                {monthlyBreakEven > 0 && (
+                                                    <ReferenceLine
+                                                        y={monthlyBreakEven}
+                                                        stroke="#f59e0b"
+                                                        strokeDasharray="6 4"
+                                                        strokeWidth={2}
+                                                        label={{
+                                                            value: `Equilíbrio (${formatCurrency(monthlyBreakEven)})`,
+                                                            position: "insideTopRight",
+                                                            fill: "#fbbf24",
+                                                            fontSize: 10,
+                                                            fontWeight: 800,
+                                                        }}
+                                                    />
+                                                )}
+                                                <Bar dataKey="receitaLiquida" name="Receita Líquida" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                                                <Bar dataKey="gastosTotais" name="Gastos Totais" fill="#f43f5e" radius={[4, 4, 0, 0]} maxBarSize={28} />
                                                 <Line type="monotone" dataKey="lucroLiquido" name="Lucro Líquido" stroke="#3b82f6" strokeWidth={3} dot={{ r: 4, fill: '#3b82f6' }} />
+                                            </ComposedChart>
+                                        </ResponsiveContainer>
+                                    </div>
+                                </div>
+
+                                {/* Gráfico Extra DRE: Margem Líquida % Mês a Mês (Para ver se o fim de ano ganhou ou perdeu margem) */}
+                                <div className="border-t border-border/40 pt-5 space-y-2">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                        <h4 className="text-xs font-black uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                                            <Percent className="h-4 w-4 text-emerald-400" /> Evolução da Margem Líquida Mensal (%) • Jan a Dez
+                                        </h4>
+                                        <span className="text-[10px] font-mono text-muted-foreground">
+                                            Linha verde tracejada = Meta saudável de 20% de margem líquida
+                                        </span>
+                                    </div>
+                                    <div className="h-[190px] w-full pt-1">
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <ComposedChart data={chartData} margin={{ top: 10, right: 14, left: 0, bottom: 0 }}>
+                                                <CartesianGrid strokeDasharray="3 3" opacity={0.12} />
+                                                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                                                <YAxis tickFormatter={(val) => `${val}%`} tick={{ fontSize: 10 }} />
+                                                <RechartsTooltip
+                                                    contentStyle={{ backgroundColor: 'rgba(15, 15, 20, 0.95)', border: '1px solid rgba(16, 185, 129, 0.35)', borderRadius: '12px', fontSize: 12 }}
+                                                    formatter={(val: any) => [`${val}%`, "Margem Líquida"]}
+                                                />
+                                                <ReferenceLine y={0} stroke="rgba(244, 63, 94, 0.5)" />
+                                                <ReferenceLine y={20} stroke="#10b981" strokeDasharray="5 5" strokeWidth={1.5} />
+                                                <Bar dataKey="margemLiquidaPct" name="Margem Líquida (%)" radius={[4, 4, 0, 0]} maxBarSize={26}>
+                                                    {chartData.map((entry, idx) => (
+                                                        <Cell
+                                                            key={`mcell-${idx}`}
+                                                            fill={entry.margemLiquidaPct >= 20 ? "#10b981" : entry.margemLiquidaPct >= 0 ? "#f59e0b" : "#f43f5e"}
+                                                        />
+                                                    ))}
+                                                </Bar>
                                             </ComposedChart>
                                         </ResponsiveContainer>
                                     </div>
