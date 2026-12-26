@@ -227,6 +227,8 @@ export const PAYMENT_METHODS = [
     "Dinheiro",
     "Pix",
     "Boleto",
+    "Cartão de Crédito",
+    "Cartão de Débito",
     "Cartão Itaú",
     "Cartão C6",
     "Cartão Nubank",

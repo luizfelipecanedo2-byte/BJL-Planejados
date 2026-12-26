@@ -453,7 +453,12 @@ export default function ProfitabilityTab() {
                                             <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                                         ))}
                                     </Pie>
-                                    <Tooltip formatter={(v: any) => formatCurrency(Number(v))} />
+                                    <Tooltip
+                                        contentStyle={{ backgroundColor: 'rgba(18, 12, 8, 0.96)', border: '1px solid rgba(245, 158, 11, 0.45)', borderRadius: '12px' }}
+                                        itemStyle={{ color: '#f8fafc', fontWeight: 800 }}
+                                        labelStyle={{ color: '#fbbf24', fontWeight: 800 }}
+                                        formatter={(v: any, name: string) => [formatCurrency(Number(v)), name]}
+                                    />
                                 </PieChart>
                             </ResponsiveContainer>
                         </div>

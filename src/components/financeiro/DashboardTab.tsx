@@ -1749,15 +1749,30 @@ const DashboardTab = ({
                                             innerRadius={45}
                                             outerRadius={68}
                                             paddingAngle={4}
+                                            stroke="rgba(18, 12, 8, 0.75)"
+                                            strokeWidth={2}
                                             dataKey="value"
+                                            nameKey="name"
                                         >
                                             {currentSummary.expensesByCategory.map((entry, index) => (
                                                 <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                                             ))}
                                         </Pie>
                                         <Tooltip
-                                            contentStyle={{ backgroundColor: '#111', border: '1px solid #333', borderRadius: '8px' }}
-                                            formatter={(value: number) => formatCurrency(value)}
+                                            contentStyle={{
+                                                backgroundColor: 'rgba(18, 12, 8, 0.96)',
+                                                border: '1px solid rgba(245, 158, 11, 0.45)',
+                                                borderRadius: '12px',
+                                                padding: '8px 12px',
+                                                boxShadow: '0 12px 28px rgba(0,0,0,0.75)',
+                                            }}
+                                            itemStyle={{ color: '#f8fafc', fontWeight: 800, fontSize: '12px' }}
+                                            labelStyle={{ color: '#fbbf24', fontWeight: 800, fontSize: '11px' }}
+                                            formatter={(value: number, name: string) => {
+                                                const totalCat = currentSummary.expensesByCategory.reduce((a, b) => a + b.value, 0) || 1;
+                                                const pct = ((Number(value) / totalCat) * 100).toFixed(1);
+                                                return [`${formatCurrency(value)} (${pct}%)`, name];
+                                            }}
                                         />
                                     </PieChart>
                                 </ResponsiveContainer>
@@ -1905,15 +1920,30 @@ const DashboardTab = ({
                                             innerRadius={45}
                                             outerRadius={68}
                                             paddingAngle={4}
+                                            stroke="rgba(18, 12, 8, 0.75)"
+                                            strokeWidth={2}
                                             dataKey="value"
+                                            nameKey="name"
                                         >
                                             {paymentMethodData.map((entry, index) => (
                                                 <Cell key={`pay-${index}`} fill={COLORS[index % COLORS.length]} />
                                             ))}
                                         </Pie>
                                         <Tooltip
-                                            contentStyle={{ backgroundColor: '#111', border: '1px solid #333', borderRadius: '8px' }}
-                                            formatter={(value: number) => formatCurrency(value)}
+                                            contentStyle={{
+                                                backgroundColor: 'rgba(18, 12, 8, 0.96)',
+                                                border: '1px solid rgba(245, 158, 11, 0.45)',
+                                                borderRadius: '12px',
+                                                padding: '8px 12px',
+                                                boxShadow: '0 12px 28px rgba(0,0,0,0.75)',
+                                            }}
+                                            itemStyle={{ color: '#f8fafc', fontWeight: 800, fontSize: '12px' }}
+                                            labelStyle={{ color: '#fbbf24', fontWeight: 800, fontSize: '11px' }}
+                                            formatter={(value: number, name: string) => {
+                                                const totalPm = paymentMethodData.reduce((a, b) => a + b.value, 0) || 1;
+                                                const pct = ((Number(value) / totalPm) * 100).toFixed(1);
+                                                return [`${formatCurrency(value)} (${pct}%)`, name];
+                                            }}
                                         />
                                     </PieChart>
                                 </ResponsiveContainer>

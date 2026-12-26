@@ -9,7 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Plus, TrendingUp, TrendingDown, DollarSign, Search, ChevronLeft, ChevronRight, Users, Calendar, AlertTriangle, Receipt, FileSearch, Package, Target, Printer, Clock, Sparkles, Upload, Zap } from "lucide-react";
+import { Plus, TrendingUp, TrendingDown, DollarSign, Search, ChevronLeft, ChevronRight, Users, Calendar, AlertTriangle, Receipt, FileSearch, Package, Target, Printer, Clock, Sparkles, Upload, Zap, CreditCard } from "lucide-react";
 import { useState, useMemo, useEffect, Fragment } from "react";
 import { useSearchParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
@@ -1859,9 +1859,11 @@ const Financeiro = () => {
   };
 
   // Handlers (Simplified and redirected to the same state/Supabase logic)
-  const handleNewTransaction = () => { setEditingTransaction(null); setDialogInitialType("expense"); setIsDialogOpen(true); };
-  const handleNewTransfer = () => { setEditingTransaction(null); setDialogInitialType("transfer"); setIsDialogOpen(true); };
-  const handleEditTransaction = (transaction: Transaction) => { setEditingTransaction(transaction); setIsDialogOpen(true); setActiveTab("lancamentos"); };
+  const [dialogInitialCardSale, setDialogInitialCardSale] = useState(false);
+  const handleNewTransaction = () => { setEditingTransaction(null); setDialogInitialCardSale(false); setDialogInitialType("expense"); setIsDialogOpen(true); };
+  const handleNewCardSale = () => { setEditingTransaction(null); setDialogInitialCardSale(true); setDialogInitialType("income"); setIsDialogOpen(true); };
+  const handleNewTransfer = () => { setEditingTransaction(null); setDialogInitialCardSale(false); setDialogInitialType("transfer"); setIsDialogOpen(true); };
+  const handleEditTransaction = (transaction: Transaction) => { setEditingTransaction(transaction); setDialogInitialCardSale(false); setIsDialogOpen(true); setActiveTab("lancamentos"); };
   const handleDeleteTransaction = async (id: string) => {
     if (!window.confirm("Tem certeza que deseja excluir esta transação?")) return;
     try {
@@ -2232,6 +2234,15 @@ const Financeiro = () => {
             </Button>
             <Button
               variant="ghost"
+              className="h-10 sm:h-11 px-3 sm:px-5 rounded-2xl executive-card border-metallic hover:bg-amber-500/20 hover:text-amber-200 transition-all group overflow-hidden relative w-full sm:w-auto border-amber-500/40 text-amber-300"
+              onClick={handleNewCardSale}
+              title="Lançar venda no cartão pelo valor total bruto já descontando a taxa da maquininha"
+            >
+              <CreditCard className="mr-1.5 sm:mr-2 h-3.5 w-3.5 sm:h-4 sm:w-4 text-amber-400 group-hover:scale-110 transition-transform shrink-0" />
+              <span className="font-display font-black text-[10px] sm:text-xs uppercase tracking-wider truncate">Venda Cartão</span>
+            </Button>
+            <Button
+              variant="ghost"
               className="h-10 sm:h-11 px-3 sm:px-6 rounded-2xl executive-card border-metallic hover:bg-primary/10 hover:text-primary transition-all group overflow-hidden relative w-full sm:w-auto"
               onClick={handleNewTransaction}
             >
@@ -2528,6 +2539,14 @@ const Financeiro = () => {
                     <Zap size={14} className="mr-1.5" />
                     Lançamento Rápido IA
                   </Button>
+                  <Button
+                    onClick={handleNewCardSale}
+                    variant="outline"
+                    className="rounded-xl px-3.5 font-black uppercase tracking-wider text-[10px] h-9 transition-all border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500 hover:text-black shadow-lg shadow-amber-500/10"
+                  >
+                    <CreditCard size={14} className="mr-1.5" />
+                    Venda Cartão (Bruto + Taxa)
+                  </Button>
                   <Button onClick={handleNewTransaction} className="rounded-xl px-4 font-black uppercase tracking-wider text-[10px] h-9 shadow-lg shadow-primary/20"><Plus size={14} className="mr-1.5" /> Novo Fluxo</Button>
                 </div>
               </div>
@@ -2629,7 +2648,7 @@ const Financeiro = () => {
         <TabsContent value="patrimonio">{activeTab === "patrimonio" && <AssetsTab assets={assets} handleNewAsset={handleNewAsset} formatCurrency={formatCurrency} />}</TabsContent>
       </Tabs>
 
-      {isDialogOpen && <TransactionFormDialog open={isDialogOpen} onOpenChange={setIsDialogOpen} onSubmit={handleSubmit} onUpdate={handleUpdate} editingTransaction={editingTransaction} initialType={dialogInitialType} />}
+      {isDialogOpen && <TransactionFormDialog open={isDialogOpen} onOpenChange={setIsDialogOpen} onSubmit={handleSubmit} onUpdate={handleUpdate} editingTransaction={editingTransaction} initialType={dialogInitialType} initialCardSale={dialogInitialCardSale} />}
       {isAssetDialogOpen && <AssetFormDialog open={isAssetDialogOpen} onOpenChange={setIsAssetDialogOpen} onSubmit={handleAssetSubmit} onUpdate={() => { }} editingAsset={editingAsset} />}
       {isServiceExpenseDialogOpen && <ServiceExpenseFormDialog open={isServiceExpenseDialogOpen} onOpenChange={setIsServiceExpenseDialogOpen} onSubmit={handleServiceExpenseSubmit} onUpdate={handleUpdateServiceExpense} editingExpense={editingServiceExpense} />}
       

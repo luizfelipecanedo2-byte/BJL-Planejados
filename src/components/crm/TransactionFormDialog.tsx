@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { addMonths } from "date-fns";
-import { Check, ChevronsUpDown, FileImage, Upload, X, Layers, Zap } from "lucide-react";
+import { Check, ChevronsUpDown, FileImage, Upload, X, Layers, Zap, CreditCard, Percent } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Transaction, CATEGORIES, ACTIVE_CATEGORIES, LEGACY_CATEGORIES, PAYMENT_METHODS, FINANCIAL_INSTITUTIONS, TransactionType, TransactionStatus, SUBCATEGORIES } from "@/types/finance";
 import { Client } from "@/types/client";
@@ -47,6 +47,7 @@ interface TransactionFormDialogProps {
     onUpdate?: (id: string, updates: Partial<Transaction>, applyToAllInstallments?: boolean) => void;
     editingTransaction?: Transaction | null;
     initialType?: TransactionType | "transfer";
+    initialCardSale?: boolean;
 }
 
 const parseInputDate = (dateStr: string): Date | undefined => {
@@ -79,6 +80,7 @@ const TransactionFormDialog = ({
     onUpdate,
     editingTransaction,
     initialType = "expense",
+    initialCardSale = false,
 }: TransactionFormDialogProps) => {
     const [type, setType] = useState<TransactionType | "transfer">(initialType);
     const [category, setCategory] = useState("");
@@ -95,6 +97,16 @@ const TransactionFormDialog = ({
         { method: "Dinheiro", amount: "", institution: "Dinheiro" },
         { method: "Pix", amount: "", institution: "Banco Itaú" }
     ]);
+
+    // Venda em Cartão (Valor Bruto Total + Desconto automático da Taxa da Maquininha)
+    const [isCardSaleWithFee, setIsCardSaleWithFee] = useState(false);
+    const [cardFeePercent, setCardFeePercent] = useState("");
+    const [cardFeeAmount, setCardFeeAmount] = useState("");
+    const [cardNetReceived, setCardNetReceived] = useState("");
+    const [lastCardFieldEdited, setLastCardFieldEdited] = useState<'percent' | 'fee' | 'net'>('net');
+
+    const savedTaxa10 = useMemo(() => parseFloat(localStorage.getItem("bjl_card_fee_10") || "11") || 11, [open]);
+    const savedTaxa21 = useMemo(() => parseFloat(localStorage.getItem("bjl_card_fee_21") || "18") || 18, [open]);
     const [isCostSplit, setIsCostSplit] = useState(false);
     const [costSplits, setCostSplits] = useState<Array<{ client: string; amount: string; description: string; color?: string }>>([
         { client: "", amount: "", description: "" }
@@ -222,6 +234,10 @@ const TransactionFormDialog = ({
             });
 
         if (editingTransaction) {
+            setIsCardSaleWithFee(false);
+            setCardFeePercent("");
+            setCardFeeAmount("");
+            setCardNetReceived("");
             setCostSplitsDirty(false);
             setType(editingTransaction.type);
             setCategory(editingTransaction.category);
@@ -279,27 +295,29 @@ const TransactionFormDialog = ({
             }
         } else {
             // Reset Default state
+            const todayIso = new Date().toISOString().split('T')[0];
             setIsLoadingSplits(false);
             setCostSplitsDirty(false);
             setHadOriginalCostSplits(false);
-            setType(initialType);
-            setCategory("");
-            setStatus("pending");
+            setType(initialCardSale ? "income" : initialType);
+            setCategory(initialCardSale ? "Receita com Serviço" : "");
+            setStatus(initialCardSale ? "paid" : "pending");
             setForm({
                 description: "",
                 amount: "",
                 contact: "",
                 service: "",
-                financialInstitution: "",
-                subcategory: "",
+                financialInstitution: initialCardSale ? "Banco Itaú" : "",
+                subcategory: initialCardSale ? "Valor Total" : "",
                 invoiceNumber: "",
-                paymentMethod: "",
-                competenceDate: new Date().toISOString().split('T')[0],
-                dueDate: new Date().toISOString().split('T')[0],
-                paymentDate: "",
+                paymentMethod: initialCardSale ? "Cartão de Crédito" : "",
+                competenceDate: todayIso,
+                dueDate: todayIso,
+                paymentDate: initialCardSale ? todayIso : "",
                 orderService: "",
                 boletoUrl: "",
             });
+            setIsInstallment(false);
             setInstallmentsCount("2");
             setInstallmentMode('total');
             setIsRecurring(false);
@@ -312,14 +330,114 @@ const TransactionFormDialog = ({
             ]);
             setIsCostSplit(false);
             setCostSplits([{ client: "", amount: "", description: "" }]);
+            setIsCardSaleWithFee(Boolean(initialCardSale));
+            setCardFeePercent("");
+            setCardFeeAmount("");
+            setCardNetReceived("");
+            setLastCardFieldEdited('net');
         }
 
         return () => {
             cancelled = true;
         };
-    }, [editingTransaction, open, initialType]);
+    }, [editingTransaction, open, initialType, initialCardSale]);
+
+    // Recalcula automaticamente desconto/líquido quando o Valor Total Bruto muda
+    const syncCardValuesForGross = (grossStr: string, mode = lastCardFieldEdited, pctStr = cardFeePercent, feeStr = cardFeeAmount, netStr = cardNetReceived) => {
+        const gross = parseFloat(grossStr) || 0;
+        if (gross <= 0) return;
+        if (mode === 'percent' && pctStr !== "") {
+            const pct = Math.max(0, parseFloat(pctStr) || 0);
+            const fee = Number(((gross * pct) / 100).toFixed(2));
+            const net = Number(Math.max(0, gross - fee).toFixed(2));
+            setCardFeeAmount(fee.toFixed(2));
+            setCardNetReceived(net.toFixed(2));
+        } else if (mode === 'net' && netStr !== "") {
+            const net = Math.max(0, parseFloat(netStr) || 0);
+            const fee = Number(Math.max(0, gross - net).toFixed(2));
+            const pct = gross > 0 ? Number(((fee / gross) * 100).toFixed(2)) : 0;
+            setCardFeeAmount(fee.toFixed(2));
+            setCardFeePercent(pct.toString());
+        } else if (mode === 'fee' && feeStr !== "") {
+            const fee = Math.max(0, parseFloat(feeStr) || 0);
+            const net = Number(Math.max(0, gross - fee).toFixed(2));
+            const pct = gross > 0 ? Number(((fee / gross) * 100).toFixed(2)) : 0;
+            setCardNetReceived(net.toFixed(2));
+            setCardFeePercent(pct.toString());
+        }
+    };
+
+    const handleCardPercentChange = (val: string) => {
+        setLastCardFieldEdited('percent');
+        setCardFeePercent(val);
+        const gross = parseFloat(form.amount) || 0;
+        const pct = Math.max(0, parseFloat(val) || 0);
+        if (gross > 0 && val !== "") {
+            const fee = Number(((gross * pct) / 100).toFixed(2));
+            const net = Number(Math.max(0, gross - fee).toFixed(2));
+            setCardFeeAmount(fee.toFixed(2));
+            setCardNetReceived(net.toFixed(2));
+        } else if (val === "") {
+            setCardFeeAmount("");
+            setCardNetReceived("");
+        }
+    };
+
+    const handleCardFeeAmountChange = (val: string) => {
+        setLastCardFieldEdited('fee');
+        setCardFeeAmount(val);
+        const gross = parseFloat(form.amount) || 0;
+        const fee = Math.max(0, parseFloat(val) || 0);
+        if (gross > 0 && val !== "") {
+            const net = Number(Math.max(0, gross - fee).toFixed(2));
+            const pct = Number(((fee / gross) * 100).toFixed(2));
+            setCardNetReceived(net.toFixed(2));
+            setCardFeePercent(pct.toString());
+        } else if (val === "") {
+            setCardFeePercent("");
+            setCardNetReceived("");
+        }
+    };
+
+    const handleCardNetReceivedChange = (val: string) => {
+        setLastCardFieldEdited('net');
+        setCardNetReceived(val);
+        const gross = parseFloat(form.amount) || 0;
+        const net = Math.max(0, parseFloat(val) || 0);
+        if (gross > 0 && val !== "") {
+            const fee = Number(Math.max(0, gross - net).toFixed(2));
+            const pct = Number(((fee / gross) * 100).toFixed(2));
+            setCardFeeAmount(fee.toFixed(2));
+            setCardFeePercent(pct.toString());
+        } else if (val === "") {
+            setCardFeeAmount("");
+            setCardFeePercent("");
+        }
+    };
+
+    const handleToggleCardSaleMode = (checked: boolean) => {
+        setIsCardSaleWithFee(checked);
+        if (checked) {
+            const todayIso = new Date().toISOString().split('T')[0];
+            setIsSplitPayment(false);
+            if (!category) setCategory("Receita com Serviço");
+            setForm((prev) => ({
+                ...prev,
+                subcategory: prev.subcategory || "Valor Total",
+                paymentMethod: prev.paymentMethod && prev.paymentMethod.toLowerCase().includes("cart")
+                    ? prev.paymentMethod
+                    : "Cartão de Crédito",
+                financialInstitution: prev.financialInstitution || "Banco Itaú",
+                paymentDate: prev.paymentDate || todayIso,
+            }));
+            setStatus("paid");
+        }
+    };
 
     const handleUpdateField = (field: string, value: string) => {
+        if (field === 'amount' && isCardSaleWithFee && type === 'income') {
+            syncCardValuesForGross(value);
+        }
         setForm((prev) => {
             const newState = { ...prev, [field]: value };
 
@@ -535,6 +653,37 @@ const TransactionFormDialog = ({
                     };
                 });
                 onSubmit(transactions);
+            } else if (type === 'income' && isCardSaleWithFee && (parseFloat(cardFeeAmount) || 0) > 0) {
+                const feeTotal = Number((parseFloat(cardFeeAmount) || 0).toFixed(2));
+                if (feeTotal >= amount) {
+                    toast.error("O desconto do cartão deve ser menor que o valor total bruto da venda.");
+                    return;
+                }
+                const pctFormatted = amount > 0 ? ((feeTotal / amount) * 100).toFixed(2).replace('.', ',') : "0";
+                const grossIncomeTx: Omit<Transaction, "id"> = {
+                    ...baseSubmitData,
+                    type: 'income',
+                    amount: Number(amount.toFixed(2)),
+                    category: category || "Receita com Serviço",
+                    subcategory: form.subcategory || "Valor Total",
+                    paymentMethod: form.paymentMethod || "Cartão de Crédito",
+                    costSplits: [],
+                };
+                const cardFeeExpenseTx: Omit<Transaction, "id"> = {
+                    ...baseSubmitData,
+                    type: 'expense',
+                    amount: feeTotal,
+                    category: "Despesas Financeiras",
+                    subcategory: "Taxas de Maquininha de Cartão",
+                    paymentMethod: form.paymentMethod || "Cartão de Crédito",
+                    contact: form.contact || "Operadora de Cartão",
+                    description: `Taxa Maquininha Cartão (${pctFormatted}%) - ${form.description}`,
+                    orderService: "",
+                    service: "",
+                    boletoUrl: "",
+                    costSplits: [],
+                };
+                onSubmit([grossIncomeTx, cardFeeExpenseTx]);
             } else {
                 onSubmit({ ...baseSubmitData, costSplits: finalCostSplits });
             }
@@ -670,7 +819,9 @@ const TransactionFormDialog = ({
 
                         <div className="grid grid-cols-3 gap-4">
                             <div>
-                                <Label htmlFor="amount">Valor (R$)</Label>
+                                <Label htmlFor="amount">
+                                    {type === 'income' && isCardSaleWithFee ? "Valor Total Bruto (R$)" : "Valor (R$)"}
+                                </Label>
                                 <Input
                                     id="amount"
                                     type="number"
@@ -679,11 +830,12 @@ const TransactionFormDialog = ({
                                     value={form.amount}
                                     onChange={(e) => handleUpdateField("amount", e.target.value)}
                                     required
+                                    placeholder={type === 'income' && isCardSaleWithFee ? "Ex: 10000.00" : "0.00"}
                                     className="font-bold text-lg"
                                 />
                             </div>
                             <div>
-                                <Label htmlFor="competenceDate">Data da Compra</Label>
+                                <Label htmlFor="competenceDate">{type === 'income' ? "Data da Venda" : "Data da Compra"}</Label>
                                 <Input
                                     id="competenceDate"
                                     type="date"
@@ -693,7 +845,9 @@ const TransactionFormDialog = ({
                                 />
                             </div>
                             <div>
-                                <Label htmlFor="dueDate" className="text-primary font-bold">Data do Pagamento</Label>
+                                <Label htmlFor="dueDate" className="text-primary font-bold">
+                                    {type === 'income' ? "Data do Recebimento" : "Data do Pagamento"}
+                                </Label>
                                 <Input
                                     id="dueDate"
                                     type="date"
@@ -705,6 +859,152 @@ const TransactionFormDialog = ({
                                 {isOverdue && <span className="text-[10px] text-red-500 font-bold block mt-1">⚠️ Atrasado</span>}
                             </div>
                         </div>
+
+                        {/* Bloco Especial: Venda em Cartão com Valor Bruto + Desconto da Maquininha */}
+                        {type === 'income' && !editingTransaction && (
+                            <div className={cn(
+                                "p-3.5 rounded-xl border transition-all space-y-3",
+                                isCardSaleWithFee
+                                    ? "bg-amber-500/10 border-amber-500/40 shadow-md"
+                                    : "bg-muted/20 border-border/50"
+                            )}>
+                                <div className="flex items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className={cn(
+                                            "p-2 rounded-lg",
+                                            isCardSaleWithFee ? "bg-amber-500 text-black" : "bg-muted text-muted-foreground"
+                                        )}>
+                                            <CreditCard className="h-4 w-4" />
+                                        </div>
+                                        <div>
+                                            <Label className="text-xs sm:text-sm font-black cursor-pointer">
+                                                Venda em Cartão (Lançar Valor Total + Desconto da Maquininha)
+                                            </Label>
+                                            <p className="text-[10px] text-muted-foreground">
+                                                Lança a venda bruta total na Receita e registra o desconto do cartão nas Despesas Financeiras (seu saldo no banco bate exato com o líquido que caiu na conta!)
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <Switch
+                                        checked={isCardSaleWithFee}
+                                        onCheckedChange={handleToggleCardSaleMode}
+                                        disabled={isInstallment || isRecurring || isSplitPayment}
+                                        className="data-[state=checked]:bg-amber-500"
+                                    />
+                                </div>
+
+                                {isCardSaleWithFee && (
+                                    <div className="pt-3 border-t border-amber-500/25 space-y-3">
+                                        {/* Atalhos rápidos de taxa */}
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="text-[10px] font-bold uppercase text-muted-foreground mr-1">
+                                                Atalhos de Taxa:
+                                            </span>
+                                            {[
+                                                { label: "Débito (1,5%)", val: "1.5" },
+                                                { label: "Crédito 1x (3,5%)", val: "3.5" },
+                                                { label: `10x (${savedTaxa10}%)`, val: String(savedTaxa10) },
+                                                { label: `21x (${savedTaxa21}%)`, val: String(savedTaxa21) },
+                                            ].map((preset) => (
+                                                <button
+                                                    key={preset.label}
+                                                    type="button"
+                                                    onClick={() => handleCardPercentChange(preset.val)}
+                                                    className={cn(
+                                                        "px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold border transition-all",
+                                                        cardFeePercent === preset.val
+                                                            ? "bg-amber-500 text-black border-amber-400"
+                                                            : "bg-background/60 text-foreground border-border hover:border-amber-500/40"
+                                                    )}
+                                                >
+                                                    {preset.label}
+                                                </button>
+                                            ))}
+                                        </div>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                            <div className="space-y-1">
+                                                <Label className="text-[11px] font-bold text-emerald-500">
+                                                    Valor Líquido Recebido (R$)
+                                                </Label>
+                                                <Input
+                                                    type="number"
+                                                    min="0"
+                                                    step="0.01"
+                                                    value={cardNetReceived}
+                                                    onChange={(e) => handleCardNetReceivedChange(e.target.value)}
+                                                    placeholder="O que caiu no Pix/Conta"
+                                                    className="font-bold border-emerald-500/40"
+                                                />
+                                                <span className="text-[9px] text-muted-foreground block">
+                                                    Digite o que caiu na conta ou a taxa ao lado
+                                                </span>
+                                            </div>
+
+                                            <div className="space-y-1">
+                                                <Label className="text-[11px] font-bold text-rose-400">
+                                                    Desconto do Cartão (R$)
+                                                </Label>
+                                                <Input
+                                                    type="number"
+                                                    min="0"
+                                                    step="0.01"
+                                                    value={cardFeeAmount}
+                                                    onChange={(e) => handleCardFeeAmountChange(e.target.value)}
+                                                    placeholder="Ex: 890.00"
+                                                    className="font-bold border-rose-500/35"
+                                                />
+                                                <span className="text-[9px] text-muted-foreground block">
+                                                    Vai p/ Taxas de Maquininha na DRE
+                                                </span>
+                                            </div>
+
+                                            <div className="space-y-1">
+                                                <Label className="text-[11px] font-bold text-amber-400 flex items-center gap-1">
+                                                    <Percent className="h-3 w-3" /> Taxa Descontada (%)
+                                                </Label>
+                                                <Input
+                                                    type="number"
+                                                    min="0"
+                                                    max="99"
+                                                    step="0.01"
+                                                    value={cardFeePercent}
+                                                    onChange={(e) => handleCardPercentChange(e.target.value)}
+                                                    placeholder="Ex: 11"
+                                                    className="font-bold border-amber-500/35"
+                                                />
+                                                <span className="text-[9px] text-muted-foreground block">
+                                                    Calculada automaticamente
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        {(parseFloat(form.amount) || 0) > 0 && (parseFloat(cardFeeAmount) || 0) > 0 && (
+                                            <div className="p-3 rounded-xl bg-black/30 border border-white/10 grid grid-cols-3 gap-2 text-xs font-mono">
+                                                <div>
+                                                    <span className="text-[9px] uppercase text-muted-foreground block">(+) Receita Bruta</span>
+                                                    <strong className="text-emerald-400">
+                                                        {(parseFloat(form.amount) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                                    </strong>
+                                                </div>
+                                                <div>
+                                                    <span className="text-[9px] uppercase text-muted-foreground block">(-) Taxa Cartão ({cardFeePercent || "0"}%)</span>
+                                                    <strong className="text-rose-400">
+                                                        - {(parseFloat(cardFeeAmount) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                                    </strong>
+                                                </div>
+                                                <div>
+                                                    <span className="text-[9px] uppercase text-amber-300 block">(=) Líquido no Banco</span>
+                                                    <strong className="text-white">
+                                                        {Math.max(0, (parseFloat(form.amount) || 0) - (parseFloat(cardFeeAmount) || 0)).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                                    </strong>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     {/* Seção Nova: Parcelamento / Recorrência */}

@@ -1227,7 +1227,9 @@ const DRETab = ({
                                                 <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                                                 <YAxis tickFormatter={(val) => `${val}%`} tick={{ fontSize: 10 }} />
                                                 <RechartsTooltip
-                                                    contentStyle={{ backgroundColor: 'rgba(15, 15, 20, 0.95)', border: '1px solid rgba(16, 185, 129, 0.35)', borderRadius: '12px', fontSize: 12 }}
+                                                    contentStyle={{ backgroundColor: 'rgba(18, 12, 8, 0.96)', border: '1px solid rgba(16, 185, 129, 0.4)', borderRadius: '12px', fontSize: 12 }}
+                                                    itemStyle={{ color: '#f8fafc', fontWeight: 800 }}
+                                                    labelStyle={{ color: '#fbbf24', fontWeight: 800 }}
                                                     formatter={(val: any) => [`${val}%`, "Margem Líquida"]}
                                                 />
                                                 <ReferenceLine y={0} stroke="rgba(244, 63, 94, 0.5)" />
@@ -1265,7 +1267,12 @@ const DRETab = ({
                                                             <Cell key={`cell-${index}`} fill={entry.color} />
                                                         ))}
                                                     </Pie>
-                                                    <RechartsTooltip formatter={(val: any) => formatCurrency(Number(val))} />
+                                                    <RechartsTooltip
+                                                        contentStyle={{ backgroundColor: 'rgba(18, 12, 8, 0.96)', border: '1px solid rgba(245, 158, 11, 0.45)', borderRadius: '12px', fontSize: 12 }}
+                                                        itemStyle={{ color: '#f8fafc', fontWeight: 800 }}
+                                                        labelStyle={{ color: '#fbbf24', fontWeight: 800 }}
+                                                        formatter={(val: any, name: string) => [formatCurrency(Number(val)), name]}
+                                                    />
                                                 </RechartsPieChart>
                                             </ResponsiveContainer>
                                         </div>

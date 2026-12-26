@@ -3723,11 +3723,6 @@ export default function NotaFiscalTab({ onRefresh, onNavigateToLancamentos }: No
                     <td class="center">${r.code}</td>
                     <td style="text-transform: uppercase;">
                         <strong>${r.name}</strong>
-                        ${
-                            r.clients
-                                ? `<div style="font-size:6.5px; color:#333; margin-top:1px;">DESTINO / CLIENTE: <strong>${r.clients}</strong></div>`
-                                : ""
-                        }
                     </td>
                     <td class="center">${r.ncm}</td>
                     <td class="center">${r.csosn}</td>

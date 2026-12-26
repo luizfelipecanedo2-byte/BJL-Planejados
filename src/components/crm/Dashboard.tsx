@@ -1679,8 +1679,15 @@ const Dashboard = ({ sales }: DashboardProps) => {
                         ))}
                       </Pie>
                       <Tooltip
-                        formatter={(value: number, name: string, props: any) => [`${value} Leads`, props.payload.name]}
-                        contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                        formatter={(value: number, _name: string, props: any) => [`${value} Leads (${props.payload.percentage}%)`, props.payload.name]}
+                        contentStyle={{
+                          backgroundColor: 'rgba(18, 12, 8, 0.96)',
+                          border: '1px solid rgba(245, 158, 11, 0.45)',
+                          borderRadius: '12px',
+                          boxShadow: '0 12px 24px rgba(0, 0, 0, 0.7)',
+                        }}
+                        itemStyle={{ color: '#f8fafc', fontWeight: 800, fontSize: '12px' }}
+                        labelStyle={{ color: '#fbbf24', fontWeight: 800 }}
                       />
                       <Legend />
                     </PieChart>
